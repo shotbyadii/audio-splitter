@@ -24,15 +24,7 @@ public enum RearChannelMode
 /// </summary>
 public sealed class ChannelSplitter
 {
-    private float _lpL;
-    private float _lpR;
-    private float _hpPrevInL;
-    private float _hpPrevInR;
-    private float _hpPrevOutL;
-    private float _hpPrevOutR;
-
-    private readonly float _lpAlpha;
-    private readonly float _hpAlpha;
+    private readonly SurroundAmbientProcessor _surroundProcessor;
     private readonly float _envAttack;
     private readonly float _envRelease;
     private readonly int _rearFallbackThresholdFrames;
@@ -41,14 +33,7 @@ public sealed class ChannelSplitter
 
     public ChannelSplitter(int sampleRate)
     {
-        // Low-pass ~9 kHz and High-pass ~95 Hz so the 5W projector stays loud & crisp without sub-bass rattle
-        float dt = 1.0f / sampleRate;
-        float rcLp = 1.0f / (2.0f * MathF.PI * 9000.0f);
-        _lpAlpha = dt / (rcLp + dt);
-
-        float rcHp = 1.0f / (2.0f * MathF.PI * 95.0f);
-        _hpAlpha = rcHp / (rcHp + dt);
-
+        _surroundProcessor = new SurroundAmbientProcessor(sampleRate);
         _envAttack = 1.0f - MathF.Exp(-1.0f / (0.008f * sampleRate));  // ~8 ms attack
         _envRelease = 1.0f - MathF.Exp(-1.0f / (0.180f * sampleRate)); // ~180 ms release
         _rearFallbackThresholdFrames = sampleRate / 4; // 250 ms
@@ -116,7 +101,8 @@ public sealed class ChannelSplitter
         bool frontIsMono,
         bool rearIsMono,
         bool rearLoudnessBoost,
-        float rearSpatialScale = 1.0f)
+        float rearSpatialScale = 1.0f,
+        bool cinemaSurroundDsp = true)
     {
         int frames = inputSampleCount / inputChannels;
 
@@ -161,11 +147,12 @@ public sealed class ChannelSplitter
                 }
                 else if (_silentRearFrames >= _rearFallbackThresholdFrames)
                 {
-                    WriteAmbientRear(fl, fr, rearOut, dst, rearGain, rearIsMono, rearLoudnessBoost, rearSpatialScale);
+                    WriteAmbientRear(fl, fr, rearOut, dst, rearGain, rearIsMono, rearLoudnessBoost, rearSpatialScale, cinemaSurroundDsp);
                 }
                 else
                 {
-                    WriteRearOutput(rearOut, dst, bl, br, rearGain, rearIsMono, rearLoudnessBoost);
+                    (float hpL, float hpR) = _surroundProcessor.ProcessDiscreteRear(bl, br, cinemaSurroundDsp);
+                    WriteRearOutput(rearOut, dst, hpL, hpR, rearGain, rearIsMono, rearLoudnessBoost);
                 }
             }
         }
@@ -185,7 +172,7 @@ public sealed class ChannelSplitter
                 }
                 else
                 {
-                    WriteAmbientRear(l, r, rearOut, i, rearGain, rearIsMono, rearLoudnessBoost, rearSpatialScale);
+                    WriteAmbientRear(l, r, rearOut, i, rearGain, rearIsMono, rearLoudnessBoost, rearSpatialScale, cinemaSurroundDsp);
                 }
             }
         }
@@ -215,39 +202,19 @@ public sealed class ChannelSplitter
         return frames * 2;
     }
 
-    private void WriteAmbientRear(float l, float r, float[] rearOut, int index, float rearGain, bool rearIsMono, bool rearLoudnessBoost, float spatialScale)
+    private void WriteAmbientRear(
+        float l,
+        float r,
+        float[] rearOut,
+        int index,
+        float rearGain,
+        bool rearIsMono,
+        bool rearLoudnessBoost,
+        float spatialScale,
+        bool cinemaSurroundDsp)
     {
-        float mid = (l + r) * 0.5f;
-        float diffL = (l - r) * 0.707f;
-
-        if (rearIsMono)
-        {
-            // Spatial slider scales stereo ambience vs. center presence on mono projector
-            float rawRear = 0.35f * mid + (0.90f * spatialScale) * diffL;
-            float hp = _hpAlpha * (_hpPrevOutL + rawRear - _hpPrevInL);
-            _hpPrevInL = rawRear;
-            _hpPrevOutL = hp;
-            _lpL += _lpAlpha * (hp - _lpL);
-
-            WriteRearOutput(rearOut, index, _lpL, _lpL, rearGain, rearIsMono: true, rearLoudnessBoost);
-        }
-        else
-        {
-            float rawL = 0.30f * mid + 0.85f * diffL;
-            float rawR = 0.30f * mid - 0.85f * diffL;
-
-            float hpL = _hpAlpha * (_hpPrevOutL + rawL - _hpPrevInL);
-            _hpPrevInL = rawL;
-            _hpPrevOutL = hpL;
-            _lpL += _lpAlpha * (hpL - _lpL);
-
-            float hpR = _hpAlpha * (_hpPrevOutR + rawR - _hpPrevInR);
-            _hpPrevInR = rawR;
-            _hpPrevOutR = hpR;
-            _lpR += _lpAlpha * (hpR - _lpR);
-
-            WriteRearOutput(rearOut, index, _lpL, _lpR, rearGain, rearIsMono: false, rearLoudnessBoost);
-        }
+        (float outL, float outR) = _surroundProcessor.ProcessStereoAmbient(l, r, spatialScale, rearIsMono, cinemaSurroundDsp);
+        WriteRearOutput(rearOut, index, outL, outR, rearGain, rearIsMono, rearLoudnessBoost);
     }
 
     private void WriteRearOutput(float[] target, int index, float left, float right, float rearGain, bool rearIsMono, bool loudnessBoost)

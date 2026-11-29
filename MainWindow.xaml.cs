@@ -344,6 +344,7 @@ public partial class MainWindow : Window
         UpdateMasterUi();
 
         RearLoudnessCheck.IsChecked = _config.RearLoudnessBoost;
+        CinemaDspCheck.IsChecked = _config.CinemaSurroundDsp;
         RearModeCombo.SelectedIndex = _config.RearMode == RearChannelMode.AmbientSurround ? 0 : 1;
         BufferProfileCombo.SelectedIndex = _config.BufferProfile switch
         {
@@ -594,6 +595,7 @@ public partial class MainWindow : Window
                 _config.MasterMuted,
                 _config.RearMode,
                 RearLoudnessCheck.IsChecked == true,
+                CinemaDspCheck.IsChecked == true,
                 _config.FrontMonoOverride,
                 _config.RearMonoOverride,
                 wasapiLatency,
@@ -796,10 +798,17 @@ public partial class MainWindow : Window
         if (!string.IsNullOrEmpty(_config.ActivePresetName) && _config.Presets.ContainsKey(_config.ActivePresetName))
         {
             PresetCombo.SelectedItem = _config.ActivePresetName;
+            PresetNameBox.Text = _config.ActivePresetName;
+        }
+        else if (names.Count > 0)
+        {
+            PresetCombo.SelectedIndex = 0;
+            PresetNameBox.Text = names[0];
         }
         else
         {
-            PresetCombo.Text = string.Empty;
+            PresetCombo.SelectedItem = null;
+            PresetNameBox.Text = string.Empty;
         }
 
         _suppressEvents = prev;
@@ -809,8 +818,23 @@ public partial class MainWindow : Window
     {
         if (_suppressEvents) return;
         if (PresetCombo.SelectedItem is not string name) return;
-        if (!_config.Presets.TryGetValue(name, out var preset)) return;
+        PresetNameBox.Text = name;
+        if (_config.Presets.TryGetValue(name, out var preset))
+        {
+            ApplyPreset(name, preset);
+        }
+    }
 
+    private void LoadPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        string? name = PresetCombo.SelectedItem as string;
+        if (string.IsNullOrEmpty(name) || !_config.Presets.TryGetValue(name, out var preset))
+        {
+            PresetStatusText.Text = "Select a preset to load";
+            return;
+        }
+
+        PresetNameBox.Text = name;
         ApplyPreset(name, preset);
     }
 
@@ -829,6 +853,7 @@ public partial class MainWindow : Window
         _config.RearWidthPct = preset.RearWidthPct;
         _config.RearMode = preset.RearMode;
         _config.RearLoudnessBoost = preset.RearLoudnessBoost;
+        _config.CinemaSurroundDsp = preset.CinemaSurroundDsp;
         _config.FrontMonoOverride = preset.FrontMonoOverride;
         _config.RearMonoOverride = preset.RearMonoOverride;
         _config.BufferProfile = preset.BufferProfile;
@@ -849,6 +874,7 @@ public partial class MainWindow : Window
             _engine.MasterGain = preset.MasterVolumePct / 100f;
             _engine.RearMode = preset.RearMode;
             _engine.RearLoudnessBoost = preset.RearLoudnessBoost;
+            _engine.CinemaSurroundDsp = preset.CinemaSurroundDsp;
             if (preset.FrontMonoOverride.HasValue) _engine.FrontIsMono = preset.FrontMonoOverride.Value;
             if (preset.RearMonoOverride.HasValue) _engine.RearIsMono = preset.RearMonoOverride.Value;
             ApplyEqToEngine();
@@ -859,10 +885,10 @@ public partial class MainWindow : Window
 
     private void SavePresetButton_Click(object sender, RoutedEventArgs e)
     {
-        string name = PresetCombo.Text.Trim();
+        string name = PresetNameBox.Text.Trim();
         if (string.IsNullOrEmpty(name))
         {
-            PresetStatusText.Text = "Enter a preset name first";
+            PresetStatusText.Text = "Enter a preset name";
             return;
         }
 
@@ -881,6 +907,7 @@ public partial class MainWindow : Window
             RearWidthPct = (int)Math.Round(RearWidthSlider.Value),
             RearMode = _config.RearMode,
             RearLoudnessBoost = RearLoudnessCheck.IsChecked == true,
+            CinemaSurroundDsp = CinemaDspCheck.IsChecked == true,
             FrontMonoOverride = _config.FrontMonoOverride,
             RearMonoOverride = _config.RearMonoOverride,
             BufferProfile = _config.BufferProfile
@@ -974,10 +1001,14 @@ public partial class MainWindow : Window
 
     private void DeletePresetButton_Click(object sender, RoutedEventArgs e)
     {
-        string name = PresetCombo.Text.Trim();
+        string? name = PresetCombo.SelectedItem as string;
+        if (string.IsNullOrEmpty(name))
+        {
+            name = PresetNameBox.Text.Trim();
+        }
         if (string.IsNullOrEmpty(name) || !_config.Presets.Remove(name))
         {
-            PresetStatusText.Text = "No matching preset";
+            PresetStatusText.Text = "No preset selected";
             return;
         }
 
@@ -1018,6 +1049,15 @@ public partial class MainWindow : Window
         bool enabled = RearLoudnessCheck.IsChecked == true;
         if (_engine != null) _engine.RearLoudnessBoost = enabled;
         _config.RearLoudnessBoost = enabled;
+        _config.Save();
+    }
+
+    private void CinemaDspCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        bool enabled = CinemaDspCheck.IsChecked == true;
+        if (_engine != null) _engine.CinemaSurroundDsp = enabled;
+        _config.CinemaSurroundDsp = enabled;
         _config.Save();
     }
 

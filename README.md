@@ -40,19 +40,20 @@ ChannelSplitter (5.1 Discrete or Stereo Ambient / Mirror + Auto Loudness)
 
 ---
 
-## Key Features (`v0.1`)
+## Key Features
 
 - **Per-Speaker Millisecond Sync (`0–600 ms`):** Live delay sliders + `±1 ms` / `±5 ms` buttons and a built-in **Sync Click (`T`)** pulse generator to align Bluetooth and HDMI by ear.
 - **Zero-Stutter Jitter & Clock-Drift Engine:** Pull-driven `JitterRingSampleProvider` with startup pre-buffering, smooth fade ramps, selectable stability profiles (`60 / 90 / 130 ms`), and single-frame drift nudging.
 - **Automatic Stereo / Mono Detection:** Detects 1-channel endpoints and single-speaker projectors (`Lumio`, `Arc 5`, `Projector`, `JBL Go`) to output in-phase mono mixes without phase cancellation, with manual `STEREO`/`MONO` overrides.
-- **Smart Channel Splitting (`Ambient Surround` & `Stereo Mirror`):**
+- **Smart Channel Splitting & Cinema Surround DSP (`Ambient Surround` / `Stereo Mirror`):**
   - **Discrete 5.1 / 7.1:** Routes Front L/R + Center/LFE to Front and Back L/R to Rear (with automatic 250 ms fallback to stereo ambience if a 6ch virtual cable receives 2.0 audio).
+  - **Zero-Delay Cinema Surround DSP:** Dynamic vocal-band dialogue ducking (keeps speech anchored on the front screen) plus a 120 Hz 2nd-order Butterworth high-pass crossover on rear audio without adding timing offset.
   - **Auto Loudness Boost:** Optional upward leveler + soft limiter tailored for low-wattage rear projector speakers.
 - **Unified Volume + Master OSD + Global Hotkeys:**
   - Single `0–200%` slider per speaker (`0–100%` adjusts Windows endpoint volume; `101–200%` adds clean digital boost).
   - Proportional **Master Volume (`0–150%`)** + Mute with a bottom-center **Windows-style OSD overlay** and global hotkeys (`Ctrl + Alt + PgUp / PgDn`, `Ctrl + Alt + End`).
 - **Per-Output Minimal EQ & Spatial Width:** Independent 110 Hz **Bass** (`±12 dB`), 6.5 kHz **Treble** (`±12 dB`), and Mid/Side **Spatial Width** (`0–200%`), completely bypassed when flat for bit-transparent Hi-Res FLAC playback.
-- **Named Presets & Persistent Tray Mode:** Save/load complete tuning profiles, close (`X`) to minimize to the Windows System Tray, and optionally toggle **Run at Windows Startup** (disabled by default) from the tray right-click menu.
+- **Named Presets & Persistent Tray Mode:** Dedicated **Load / Save As / Update / Delete** controls for complete tuning profiles, close (`X`) to minimize to the Windows System Tray, and an optional **Run at Windows Startup** toggle (disabled by default) in the tray menu.
 
 ---
 

@@ -36,6 +36,7 @@ public sealed class AudioRouterEngine : IDisposable
 
     public RearChannelMode RearMode { get; set; }
     public bool RearLoudnessBoost { get; set; }
+    public bool CinemaSurroundDsp { get; set; }
 
     public int CaptureSampleRate => _captureFormat.SampleRate;
     public int CaptureChannels => _captureFormat.Channels;
@@ -141,6 +142,7 @@ public sealed class AudioRouterEngine : IDisposable
         bool masterMuted,
         RearChannelMode rearMode,
         bool rearLoudnessBoost = true,
+        bool cinemaSurroundDsp = true,
         bool? frontMonoOverride = null,
         bool? rearMonoOverride = null,
         int wasapiLatencyMs = 90,
@@ -148,6 +150,7 @@ public sealed class AudioRouterEngine : IDisposable
     {
         RearMode = rearMode;
         RearLoudnessBoost = rearLoudnessBoost;
+        CinemaSurroundDsp = cinemaSurroundDsp;
         _frontGain = Math.Clamp(frontGain, 0.0f, 3.0f);
         _rearGain = Math.Clamp(rearGain, 0.0f, 3.0f);
         _masterGain = Math.Clamp(masterGain, 0.0f, 1.5f);
@@ -230,7 +233,8 @@ public sealed class AudioRouterEngine : IDisposable
                 _frontBranch.IsMono,
                 _rearBranch.IsMono,
                 RearLoudnessBoost,
-                _rearEq.Width);
+                _rearEq.Width,
+                CinemaSurroundDsp);
 
             _frontEq.ProcessInPlace(_frontScratch, stereoCount, applyStereoWidth: !_frontBranch.IsMono);
             _rearEq.ProcessInPlace(_rearScratch, stereoCount, applyStereoWidth: !_rearBranch.IsMono);

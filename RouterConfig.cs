@@ -35,6 +35,7 @@ public sealed class AudioPreset
     public int RearWidthPct { get; set; } = 100;
     public RearChannelMode RearMode { get; set; } = RearChannelMode.AmbientSurround;
     public bool RearLoudnessBoost { get; set; } = true;
+    public bool CinemaSurroundDsp { get; set; } = true;
     public bool? FrontMonoOverride { get; set; }
     public bool? RearMonoOverride { get; set; }
     public BufferProfile BufferProfile { get; set; } = BufferProfile.Balanced;
@@ -59,6 +60,7 @@ public sealed class RouterConfig
     public int RearWidthPct { get; set; } = 100;
     public RearChannelMode RearMode { get; set; } = RearChannelMode.AmbientSurround;
     public bool RearLoudnessBoost { get; set; } = true;
+    public bool CinemaSurroundDsp { get; set; } = true;
     public bool? FrontMonoOverride { get; set; }
     public bool? RearMonoOverride { get; set; }
     public BufferProfile BufferProfile { get; set; } = BufferProfile.Balanced;
