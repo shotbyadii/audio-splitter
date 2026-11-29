@@ -1,43 +1,76 @@
 <Window x:Class="AudioSplitter.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AudioSplitter"
         Title="AudioSplitter — Surround &amp; Sync Router"
-        Width="860"
-        Height="830"
-        MinWidth="760"
-        MinHeight="640"
-        Background="#0F172A"
-        Foreground="#F8FAFC"
+        Width="940"
+        Height="685"
+        MinWidth="680"
+        MinHeight="495"
+        Background="{DynamicResource ThemeBgBrush}"
+        Foreground="{DynamicResource ThemeFgBrush}"
+        FontFamily="{DynamicResource ThemeUiFont}"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="{DynamicResource ThemeTextRenderMode}"
         WindowStartupLocation="CenterScreen">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="18">
+    <Grid>
+        <!-- Aspect-Locked Dynamic Scaling Container (Auto-height prevents any bottom clipping) -->
+        <Viewbox Stretch="Uniform">
+            <Grid Width="940">
+                <Grid x:Name="RootPanel" Margin="12,6" Effect="{DynamicResource ThemeGlowEffect}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Row 0: Header -->
-            <DockPanel Grid.Row="0" Margin="0,0,0,12">
+            <!-- Row 0: Header + Theme Switcher -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                    <TextBlock Text="AudioSplitter" FontSize="22" FontWeight="Bold" Foreground="#F8FAFC"/>
-                    <Border x:Name="StatusBadge" Margin="12,0,0,0" Padding="10,4" CornerRadius="12" Background="#334155" VerticalAlignment="Center">
-                        <TextBlock x:Name="StatusText" Text="STOPPED" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1"/>
+                    <Border Width="32" Height="32" CornerRadius="{DynamicResource ThemeControlRadius}"
+                            Background="{DynamicResource ThemeBgBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" Margin="0,0,10,0">
+                        <Canvas Width="22" Height="22">
+                            <Line X1="2" Y1="11" X2="9" Y2="11" Stroke="{DynamicResource ThemeSuccessBrush}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path Stroke="{DynamicResource ThemeFrontAccentBrush}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 9,11 L 14,6 L 18.5,6"/>
+                            <Ellipse Width="3.5" Height="3.5" Fill="{DynamicResource ThemeFrontTextBrush}" Canvas.Left="17" Canvas.Top="4.2"/>
+                            <Path Stroke="{DynamicResource ThemeRearAccentBrush}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 9,11 L 14,16 L 18.5,16"/>
+                            <Ellipse Width="3.5" Height="3.5" Fill="{DynamicResource ThemeRearTextBrush}" Canvas.Left="17" Canvas.Top="14.2"/>
+                            <Ellipse Width="5" Height="5" Fill="{DynamicResource ThemeFgBrush}" Canvas.Left="7" Canvas.Top="8.5"/>
+                        </Canvas>
                     </Border>
-                    <TextBlock x:Name="FormatText" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" Text="Ready"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="AppTitleText" Text="AUDIOSPLITTER" FontFamily="{StaticResource SlateMono}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ThemeFgBrush}"/>
+                            <Border x:Name="StatusBadge" Margin="10,0,0,0" Padding="8,2" CornerRadius="{DynamicResource ThemeControlRadius}"
+                                    Background="{DynamicResource ThemeMutedBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="StatusText" Text="STOPPED" FontFamily="{StaticResource SlateMono}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeMutedFgBrush}"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="FormatText" Margin="0,1,0,0" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" Text="Ready to route audio"/>
+                    </StackPanel>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
-                    <Button x:Name="TestPulseButton" Content="Sync Click (T)" Background="#0284C7" Margin="0,0,8,0" Click="TestPulseButton_Click" IsEnabled="False"/>
-                    <Button x:Name="StartStopButton" Content="Start Routing" Background="#16A34A" MinWidth="122" Click="StartStopButton_Click"/>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock Text="THEME" FontFamily="{StaticResource SlateMono}" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource ThemeMutedFgBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="ThemeCombo" Width="122" Padding="7,4" FontSize="11" Margin="0,0,8,0" SelectionChanged="ThemeCombo_SelectionChanged">
+                        <ComboBoxItem Content="Slate"/>
+                        <ComboBoxItem Content="Amber Console"/>
+                    </ComboBox>
+                    <Button x:Name="TestPulseButton" Content="Sync Click (T)"
+                            Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeFrontAccentBrush}" Foreground="{DynamicResource ThemeFrontTextBrush}"
+                            Margin="0,0,8,0" Padding="11,5" Click="TestPulseButton_Click" IsEnabled="False"/>
+                    <Button x:Name="StartStopButton" Content="Start Routing"
+                            Background="{DynamicResource ThemeFgBrush}" Foreground="{DynamicResource ThemeBgBrush}" BorderBrush="{DynamicResource ThemeFgBrush}"
+                            MinWidth="116" Padding="13,5" Click="StartStopButton_Click"/>
                 </StackPanel>
             </DockPanel>
 
             <!-- Row 1: Master Volume & Presets Strip -->
-            <Border Grid.Row="1" Background="#1E293B" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+            <Border Grid.Row="1" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource ThemeCardRadius}" Padding="12,8" Margin="0,0,0,8">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.25*"/>
@@ -47,265 +80,387 @@
 
                     <!-- Master Output Volume -->
                     <StackPanel Grid.Column="0">
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock Text="MASTER VOLUME" FontSize="12" FontWeight="Bold" Foreground="#22C55E" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="MasterVolValueText" Text="100%" Foreground="#F8FAFC" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <Button x:Name="MasterMuteButton" Content="Mute" Padding="8,2" FontSize="11" Click="MasterMuteButton_Click"/>
+                        <DockPanel Margin="0,0,0,1">
+                            <Border Background="{DynamicResource ThemeHeaderBarBgBrush}" CornerRadius="{DynamicResource ThemeControlRadius}" Padding="6,1" VerticalAlignment="Center">
+                                <TextBlock Text="MASTER OUTPUT" FontFamily="{StaticResource SlateMono}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeHeaderBarFgBrush}"/>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="MasterVolValueText" Text="100%" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeFgBrush}" FontWeight="Bold" FontSize="17" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Button x:Name="MasterMuteButton" Content="Mute" Padding="8,2" FontSize="10.5" Click="MasterMuteButton_Click"/>
                             </StackPanel>
                         </DockPanel>
-                        <Slider x:Name="MasterVolSlider" Minimum="0" Maximum="150" ValueChanged="MasterVolSlider_ValueChanged" Margin="0,0,0,6"/>
+                        <Slider x:Name="MasterVolSlider" Minimum="0" Maximum="150" Foreground="{DynamicResource ThemeSuccessBrush}" ValueChanged="MasterVolSlider_ValueChanged" Margin="0,0,0,4"/>
                         <DockPanel>
-                            <TextBlock Text="Global Shortcut:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <ComboBox x:Name="HotkeyCombo" Width="170" Padding="5,2" FontSize="11" SelectionChanged="HotkeyCombo_SelectionChanged">
+                            <TextBlock Text="GLOBAL HOTKEY" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox x:Name="HotkeyCombo" Width="175" Padding="6,3" FontSize="10.5" SelectionChanged="HotkeyCombo_SelectionChanged">
                                 <ComboBoxItem Content="Ctrl + Alt + PgUp / PgDn"/>
                                 <ComboBoxItem Content="Alt + Shift + Up / Down"/>
                                 <ComboBoxItem Content="Ctrl + Shift + Up / Down"/>
                                 <ComboBoxItem Content="Disabled"/>
                             </ComboBox>
-                            <TextBlock x:Name="HotkeyStatusText" Text="Active" Foreground="#86EFAC" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <TextBlock x:Name="HotkeyStatusText" Text="Active" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSuccessTextBrush}" FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
                         </DockPanel>
                     </StackPanel>
 
-                    <Border Grid.Column="1" Width="1" Background="#334155" HorizontalAlignment="Center"/>
+                    <Border Grid.Column="1" Width="1" Background="{DynamicResource ThemeBorderBrush}" HorizontalAlignment="Center"/>
 
-                    <!-- Presets -->
-                    <StackPanel Grid.Column="2">
+                    <!-- Presets (Single Dropdown + Contextual Icon Actions) -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
                         <DockPanel Margin="0,0,0,6">
-                            <TextBlock Text="PRESETS" FontSize="12" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="PresetStatusText" Text="" Foreground="#86EFAC" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            <Border Background="{DynamicResource ThemeHeaderBarBgBrush}" CornerRadius="{DynamicResource ThemeControlRadius}" Padding="6,1" VerticalAlignment="Center">
+                                <TextBlock Text="PRESETS" FontFamily="{StaticResource SlateMono}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeHeaderBarFgBrush}"/>
+                            </Border>
+                            <TextBlock x:Name="PresetStatusText" Text="" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSuccessTextBrush}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                         </DockPanel>
 
-                        <Grid Margin="0,0,0,6">
+                        <Grid x:Name="PresetMainBar">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="PresetCombo" Grid.Column="0" Padding="6,4" Margin="0,0,6,0" SelectionChanged="PresetCombo_SelectionChanged"/>
-                            <Button Grid.Column="1" Content="Load" Background="#16A34A" Padding="10,4" FontSize="11" Margin="0,0,6,0" Click="LoadPresetButton_Click"/>
-                            <Button Grid.Column="2" Content="Del" Background="#475569" Padding="8,4" FontSize="11" Click="DeletePresetButton_Click"/>
+
+                            <ComboBox x:Name="PresetCombo" Grid.Column="0" Padding="8,4" Margin="0,0,6,0" SelectionChanged="PresetCombo_SelectionChanged"/>
+
+                            <Button x:Name="NewPresetBtn" Grid.Column="1" Width="30" Height="28" Padding="0" Margin="0,0,5,0"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeFrontAccentBrush}"
+                                    ToolTip="New Preset" Click="NewPresetBtn_Click">
+                                <Path Width="12" Height="12" Stretch="Uniform" Stroke="{DynamicResource ThemeFrontTextBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 6,1 L 6,11 M 1,6 L 11,6"/>
+                            </Button>
+                            <Button x:Name="DeletePresetBtn" Grid.Column="2" Width="30" Height="28" Padding="0"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="#EF4444"
+                                    ToolTip="Delete Preset" Click="DeletePresetButton_Click">
+                                <Path Width="12" Height="12" Stretch="Uniform" Fill="#F87171"
+                                      Data="M 6,2 L 10,2 L 10.5,3 L 14,3 L 14,4.5 L 2,4.5 L 2,3 L 5.5,3 Z M 3.5,5.5 L 12.5,5.5 L 11.7,14.5 C 11.6,15.3 11,15.8 10.2,15.8 L 5.8,15.8 C 5,15.8 4.4,15.3 4.3,14.5 Z"/>
+                            </Button>
+
+                            <Button x:Name="SaveDirtyPresetBtn" Grid.Column="1" Width="30" Height="28" Padding="0" Margin="0,0,5,0"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeSuccessBrush}" Visibility="Collapsed"
+                                    ToolTip="Save Changes to Current Preset" Click="SaveDirtyPresetBtn_Click">
+                                <Path Width="12" Height="12" Stretch="Uniform" Fill="{DynamicResource ThemeSuccessTextBrush}"
+                                      Data="M 2,1 L 11,1 L 14,4 L 14,14 L 2,14 Z M 4,2.5 L 4,6 L 10,6 L 10,2.5 Z M 4,8.5 L 4,12.5 L 12,12.5 L 12,8.5 Z"/>
+                            </Button>
+                            <Button x:Name="ResetDirtyPresetBtn" Grid.Column="2" Width="30" Height="28" Padding="0"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="#F59E0B" Visibility="Collapsed"
+                                    ToolTip="Revert Changes to Saved Preset" Click="ResetDirtyPresetBtn_Click">
+                                <Path Width="12" Height="12" Stretch="Uniform" Stroke="#FBBF24" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 2,6 L 2,2 L 6,2 M 2.5,3.2 A 6,6 0 1,1 2,9.5"/>
+                            </Button>
                         </Grid>
 
-                        <Grid>
+                        <Grid x:Name="PresetNewBar" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="PresetNameBox" Grid.Column="0" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#475569"
-                                     BorderThickness="1" Padding="6,4" Margin="0,0,6,0" FontSize="11" VerticalContentAlignment="Center"
-                                     ToolTip="Enter a new preset name or overwrite an existing one"/>
-                            <Button Grid.Column="1" Content="Save As / Update" Background="#0284C7" Padding="10,4" FontSize="11" Click="SavePresetButton_Click"/>
+                            <TextBox x:Name="PresetNameBox" Grid.Column="0" Padding="8,4" Margin="0,0,6,0" VerticalContentAlignment="Center"
+                                     ToolTip="Type preset name and press Enter" KeyDown="PresetNameBox_KeyDown"/>
+                            <Button Grid.Column="1" Width="30" Height="28" Padding="0" Margin="0,0,5,0"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeSuccessBrush}" ToolTip="Create Preset" Click="ConfirmNewPresetBtn_Click">
+                                <Path Width="12" Height="9" Stretch="Uniform" Stroke="{DynamicResource ThemeSuccessTextBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 1,5 L 4.5,8.5 L 11,1.5"/>
+                            </Button>
+                            <Button Grid.Column="2" Width="30" Height="28" Padding="0"
+                                    Background="{DynamicResource ThemeMutedBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" ToolTip="Cancel" Click="CancelNewPresetBtn_Click">
+                                <Path Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource ThemeMutedFgBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 1,1 L 10,10 M 10,1 L 1,10"/>
+                            </Button>
                         </Grid>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Row 2: Device Selection Card -->
-            <Border Grid.Row="2" Background="#1E293B" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+            <!-- Row 2: Compact Routing Endpoints + Top-Down Room Signal-Flow Diagram -->
+            <Border Grid.Row="2" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource ThemeCardRadius}" Padding="10,8" Margin="0,0,0,8">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="155"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="1.0*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="1.35*"/>
                     </Grid.ColumnDefinitions>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Capture Source" VerticalAlignment="Center" Foreground="#CBD5E1" FontWeight="SemiBold"/>
-                    <ComboBox x:Name="CaptureCombo" Grid.Row="0" Grid.Column="1" Margin="0,0,8,8" Padding="6,4" SelectionChanged="DeviceCombo_SelectionChanged"/>
-                    <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button x:Name="CaptureWinVolButton" Content="Cable Vol: --%" Margin="0,0,6,0" Background="#0369A1" Click="CaptureWinVolButton_Click" ToolTip="Click to set Capture Source Windows volume to 100%"/>
-                        <Button Content="Refresh" Click="RefreshDevicesButton_Click"/>
-                    </StackPanel>
+                    <!-- Left: Compact Device Selectors -->
+                    <Grid Grid.Column="0" VerticalAlignment="Center">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="88"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Front (Bluetooth L/R)" VerticalAlignment="Center" Foreground="#CBD5E1" FontWeight="SemiBold"/>
-                    <ComboBox x:Name="FrontCombo" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,0,8" Padding="6,4" SelectionChanged="DeviceCombo_SelectionChanged"/>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="CAPTURE" FontFamily="{StaticResource SlateMono}" FontSize="9" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource ThemeMutedFgBrush}"/>
+                        <ComboBox x:Name="CaptureCombo" Grid.Row="0" Grid.Column="1" Padding="6,3" FontSize="10.5" Margin="0,0,4,4" SelectionChanged="DeviceCombo_SelectionChanged"/>
+                        <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,4">
+                            <Button x:Name="CaptureWinVolButton" Content="100%" Margin="0,0,4,0" Padding="6,2" FontSize="9.5"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeRearAccentBrush}" Foreground="{DynamicResource ThemeRearTextBrush}"
+                                    Click="CaptureWinVolButton_Click" ToolTip="Click to set Capture Source Windows volume to 100%"/>
+                            <Button Content="↻" Padding="6,2" FontSize="10.5" Click="RefreshDevicesButton_Click" ToolTip="Refresh audio devices"/>
+                        </StackPanel>
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Rear (HDMI Projector)" VerticalAlignment="Center" Foreground="#CBD5E1" FontWeight="SemiBold"/>
-                    <ComboBox x:Name="RearCombo" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Padding="6,4" SelectionChanged="DeviceCombo_SelectionChanged"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="FRONT · BT" FontFamily="{StaticResource SlateMono}" FontSize="9" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource ThemeFrontTextBrush}"/>
+                        <ComboBox x:Name="FrontCombo" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Padding="6,3" FontSize="10.5" Margin="0,0,0,4" SelectionChanged="DeviceCombo_SelectionChanged"/>
 
-                    <TextBlock x:Name="WarningText" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,8,0,0"
-                               Foreground="#FBBF24" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="REAR · HDMI" FontFamily="{StaticResource SlateMono}" FontSize="9" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource ThemeRearTextBrush}"/>
+                        <ComboBox x:Name="RearCombo" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Padding="6,3" FontSize="10.5" SelectionChanged="DeviceCombo_SelectionChanged"/>
+
+                        <Border x:Name="WarningBanner" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,5,0,0"
+                                Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="{DynamicResource ThemeControlRadius}" Padding="6,3" Visibility="Collapsed">
+                            <TextBlock x:Name="WarningText" Foreground="#FBBF24" FontSize="9.5" TextWrapping="Wrap"/>
+                        </Border>
+                    </Grid>
+
+                    <!-- Right: Top-Down Home Theater Room Stage -->
+                    <Border Grid.Column="2" Background="{DynamicResource ThemeBgBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                            CornerRadius="{DynamicResource ThemeSubCardRadius}" Padding="8,5">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Canvas Grid.Row="0" Height="74" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True">
+                                <Rectangle x:Name="RoomFloorRect" Canvas.Left="6" Canvas.Top="2" Width="408" Height="70" RadiusX="6" RadiusY="6"
+                                           Fill="{DynamicResource ThemeCardBrush}" Stroke="{DynamicResource ThemeBorderBrush}" StrokeThickness="1"/>
+
+                                <Polygon x:Name="ProjectionBeam" Points="58,33 392,6 392,68 58,41" Opacity="0.65">
+                                    <Polygon.Fill>
+                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                            <GradientStop Color="#4438BDF8" Offset="0"/>
+                                            <GradientStop Color="#1C67E8F9" Offset="0.5"/>
+                                            <GradientStop Color="#06FAFAFA" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Polygon.Fill>
+                                </Polygon>
+
+                                <Border x:Name="ScreenWall" Canvas.Left="392" Canvas.Top="6" Width="5" Height="62" CornerRadius="2"
+                                        Background="{DynamicResource ThemeFgBrush}" BorderBrush="{DynamicResource ThemeRearTextBrush}" BorderThickness="0.8"/>
+
+                                <Border x:Name="ListenerOuter" Canvas.Left="195" Canvas.Top="29" Width="16" Height="16" CornerRadius="8"
+                                        Background="{DynamicResource ThemeMutedBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1.2">
+                                    <Border x:Name="ListenerInner" Width="6" Height="6" CornerRadius="3" Background="{DynamicResource ThemeMutedFgBrush}"/>
+                                </Border>
+
+                                <!-- Back Wall: Square Lumio Arc 5 Projector -->
+                                <Border x:Name="ProjectorBox" Canvas.Left="24" Canvas.Top="21" Width="32" Height="32" CornerRadius="6"
+                                        Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1.2">
+                                    <Grid Margin="3">
+                                        <Border x:Name="ProjectorLens" Width="11" Height="11" CornerRadius="5.5" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                BorderBrush="{DynamicResource ThemeRearTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeRearAccentBrush}"/>
+                                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0">
+                                            <Border Width="8" Height="1.5" Background="{DynamicResource ThemeMutedFgBrush}" CornerRadius="0" Margin="0,1.2"/>
+                                            <Border Width="8" Height="1.5" Background="{DynamicResource ThemeMutedFgBrush}" CornerRadius="0" Margin="0,1.2"/>
+                                            <Border Width="8" Height="1.5" Background="{DynamicResource ThemeMutedFgBrush}" CornerRadius="0" Margin="0,1.2"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Rear Sound Waves -->
+                                <Path x:Name="RearWave1" Stroke="{DynamicResource ThemeRearTextBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.12"
+                                      Data="M 66,30 A 12,12 0 0,1 66,44"/>
+                                <Path x:Name="RearWave2" Stroke="{DynamicResource ThemeRearAccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.08"
+                                      Data="M 76,25 A 19,19 0 0,1 76,49"/>
+                                <Path x:Name="RearWave3" Stroke="{DynamicResource ThemeRearTextBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.05"
+                                      Data="M 86,20 A 26,26 0 0,1 86,54"/>
+
+                                <!-- Front-Firing Speakers -->
+                                <Border x:Name="FrontSpeakerL" Canvas.Left="344" Canvas.Top="7" Width="24" Height="18" CornerRadius="3" Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                    <Border.RenderTransform>
+                                        <RotateTransform Angle="-22"/>
+                                    </Border.RenderTransform>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Border x:Name="SpeakerDriverL1" Width="8" Height="8" CornerRadius="4" BorderBrush="{DynamicResource ThemeFrontTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeBgBrush}" Margin="0,0,2,0"/>
+                                        <Border x:Name="SpeakerDriverL2" Width="4" Height="4" CornerRadius="2" Background="{DynamicResource ThemeMutedFgBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="FrontSpeakerR" Canvas.Left="344" Canvas.Top="49" Width="24" Height="18" CornerRadius="3" Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                    <Border.RenderTransform>
+                                        <RotateTransform Angle="22"/>
+                                    </Border.RenderTransform>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Border x:Name="SpeakerDriverR1" Width="8" Height="8" CornerRadius="4" BorderBrush="{DynamicResource ThemeFrontTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeBgBrush}" Margin="0,0,2,0"/>
+                                        <Border x:Name="SpeakerDriverR2" Width="4" Height="4" CornerRadius="2" Background="{DynamicResource ThemeMutedFgBrush}"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Front Sound Waves -->
+                                <Path x:Name="FrontWave1" Stroke="{DynamicResource ThemeFrontTextBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.12"
+                                      Data="M 332,16 A 11,11 0 0,0 327,27 M 327,47 A 11,11 0 0,0 332,58"/>
+                                <Path x:Name="FrontWave2" Stroke="{DynamicResource ThemeFrontAccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.08"
+                                      Data="M 322,12 A 17,17 0 0,0 315,31 M 315,43 A 17,17 0 0,0 322,62"/>
+                                <Path x:Name="FrontWave3" Stroke="{DynamicResource ThemeFrontTextBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.05"
+                                      Data="M 312,8 A 24,24 0 0,0 303,35 M 303,39 A 24,24 0 0,0 312,66"/>
+                            </Canvas>
+
+                            <Grid Grid.Row="1" Margin="4,3,4,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DiagramRearChip" Grid.Column="0" Text="REAR · MONO · 150ms"
+                                           FontFamily="{StaticResource SlateMono}" FontSize="8" Foreground="{DynamicResource ThemeRearTextBrush}" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Column="1" Text="LISTENER"
+                                           FontFamily="{StaticResource SlateMono}" FontSize="7.5" Foreground="{DynamicResource ThemeSubtleFgBrush}" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="DiagramFrontChip" Grid.Column="2" Text="FRONT · STEREO · 0ms"
+                                           FontFamily="{StaticResource SlateMono}" FontSize="8" Foreground="{DynamicResource ThemeFrontTextBrush}" HorizontalAlignment="Right"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
 
-            <!-- Row 3: Front & Rear Channel Controls -->
-            <Grid Grid.Row="3" Margin="0,0,0,12">
+            <!-- Row 3: Front & Rear Split Channel Cards (Compact, Zero Vertical Scroll) -->
+            <Grid Grid.Row="3" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="10"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Front Card -->
-                <Border Grid.Column="0" Background="#1E293B" CornerRadius="10" Padding="14">
+                <!-- Front Channel Card -->
+                <Border Grid.Column="0" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource ThemeCardRadius}" Padding="12,8">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,4">
-                            <TextBlock Text="FRONT CHANNEL" FontSize="13" FontWeight="Bold" Foreground="#38BDF8" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-                            <Button x:Name="FrontLayoutButton" Content="STEREO" DockPanel.Dock="Right" HorizontalAlignment="Right" Padding="10,3" FontSize="11" Click="FrontLayoutButton_Click"/>
+                        <DockPanel Margin="0,0,0,2">
+                            <Border Background="{DynamicResource ThemeHeaderBarBgBrush}" CornerRadius="{DynamicResource ThemeControlRadius}" Padding="6,1" VerticalAlignment="Center" DockPanel.Dock="Left">
+                                <TextBlock Text="FRONT CHANNEL" FontFamily="{StaticResource SlateMono}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ThemeHeaderBarFgBrush}"/>
+                            </Border>
+                            <Button x:Name="FrontLayoutButton" Content="STEREO" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeFrontAccentBrush}" Foreground="{DynamicResource ThemeFrontTextBrush}"
+                                    Padding="8,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="FrontLayoutButton_Click"/>
                         </DockPanel>
-                        <TextBlock x:Name="FrontAutoText" Text="Auto: 2ch stereo" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,10"/>
+                        <TextBlock x:Name="FrontAutoText" Text="Auto: 2ch stereo" FontSize="9.5" Foreground="{DynamicResource ThemeSubtleFgBrush}" Margin="0,0,0,5"/>
 
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="Delay Compensation" Foreground="#E2E8F0" FontSize="12"/>
-                            <TextBlock x:Name="FrontDelayValueText" Text="0 ms" Foreground="#38BDF8" FontWeight="Bold" HorizontalAlignment="Right"/>
+                        <DockPanel Margin="0,0,0,0">
+                            <TextBlock Text="Delay Compensation" Foreground="{DynamicResource ThemeFgBrush}" FontSize="10.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="FrontDelayValueText" Text="0 ms" FontFamily="{StaticResource SlateMono}" FontSize="14.5" Foreground="{DynamicResource ThemeFrontTextBrush}" FontWeight="Bold" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <Slider x:Name="FrontDelaySlider" Minimum="0" Maximum="600" ValueChanged="FrontDelaySlider_ValueChanged"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,5,0,12">
-                            <Button Content="-5 ms" Margin="0,0,6,0" Padding="8,2" FontSize="11" Click="AdjustFrontDelay_Click" Tag="-5"/>
-                            <Button Content="-1 ms" Margin="0,0,6,0" Padding="8,2" FontSize="11" Click="AdjustFrontDelay_Click" Tag="-1"/>
-                            <Button Content="+1 ms" Margin="0,0,6,0" Padding="8,2" FontSize="11" Click="AdjustFrontDelay_Click" Tag="1"/>
-                            <Button Content="+5 ms" Padding="8,2" FontSize="11" Click="AdjustFrontDelay_Click" Tag="5"/>
+                        <Slider x:Name="FrontDelaySlider" Minimum="0" Maximum="600" Foreground="{DynamicResource ThemeFrontAccentBrush}" ValueChanged="FrontDelaySlider_ValueChanged"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,6">
+                            <Button Content="-5 ms" Margin="0,0,4,0" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustFrontDelay_Click" Tag="-5"/>
+                            <Button Content="-1 ms" Margin="0,0,4,0" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustFrontDelay_Click" Tag="-1"/>
+                            <Button Content="+1 ms" Margin="0,0,4,0" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustFrontDelay_Click" Tag="1"/>
+                            <Button Content="+5 ms" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustFrontDelay_Click" Tag="5"/>
                         </StackPanel>
 
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="Channel Volume" Foreground="#E2E8F0" FontSize="12"/>
-                            <TextBlock x:Name="FrontVolValueText" Text="100%" Foreground="#E2E8F0" FontWeight="Bold" HorizontalAlignment="Right"/>
+                        <DockPanel Margin="0,0,0,0">
+                            <TextBlock Text="Channel Volume" Foreground="{DynamicResource ThemeFgBrush}" FontSize="10.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="FrontVolValueText" Text="100%" FontFamily="{StaticResource SlateMono}" FontSize="14.5" Foreground="{DynamicResource ThemeFgBrush}" FontWeight="Bold" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <Slider x:Name="FrontVolSlider" Minimum="0" Maximum="200" ValueChanged="FrontVolSlider_ValueChanged" Margin="0,0,0,3"/>
-                        <TextBlock x:Name="FrontVolDetailText" Text="Win: 100%" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,10"/>
+                        <Slider x:Name="FrontVolSlider" Minimum="0" Maximum="200" Foreground="{DynamicResource ThemeFgBrush}" ValueChanged="FrontVolSlider_ValueChanged"/>
+                        <TextBlock x:Name="FrontVolDetailText" Text="Win: 100%" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" Margin="0,0,0,6"/>
 
-                        <!-- Front EQ & Spatial -->
-                        <Border Background="#0F172A" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                        <!-- Tone & Spatial Rotary Dials -->
+                        <Border Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                CornerRadius="{DynamicResource ThemeSubCardRadius}" Padding="8,5" Margin="0,0,0,6">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock Text="TONE &amp; SPATIAL" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                                    <Button Content="Flat" Padding="8,1" FontSize="10" HorizontalAlignment="Right" Click="ResetFrontEq_Click"/>
+                                <DockPanel Margin="0,0,0,2">
+                                    <TextBlock Text="TONE &amp; SPATIAL" FontFamily="{StaticResource SlateMono}" FontSize="8.5" FontWeight="Bold" Foreground="{DynamicResource ThemeSubtleFgBrush}" VerticalAlignment="Center"/>
+                                    <Button Content="Flat" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9" HorizontalAlignment="Right" Click="ResetFrontEq_Click"/>
                                 </DockPanel>
-
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="52"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="48"/>
-                                    </Grid.ColumnDefinitions>
-
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Bass" Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
-                                    <Slider x:Name="FrontBassSlider" Grid.Row="0" Grid.Column="1" Minimum="-12" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrontEqSlider_ValueChanged" Margin="4,3"/>
-                                    <TextBlock x:Name="FrontBassText" Grid.Row="0" Grid.Column="2" Text="0 dB" Foreground="#E2E8F0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Treble" Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
-                                    <Slider x:Name="FrontTrebleSlider" Grid.Row="1" Grid.Column="1" Minimum="-12" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FrontEqSlider_ValueChanged" Margin="4,3"/>
-                                    <TextBlock x:Name="FrontTrebleText" Grid.Row="1" Grid.Column="2" Text="0 dB" Foreground="#E2E8F0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Width" Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
-                                    <Slider x:Name="FrontWidthSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="200" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="FrontEqSlider_ValueChanged" Margin="4,3"/>
-                                    <TextBlock x:Name="FrontWidthText" Grid.Row="2" Grid.Column="2" Text="100%" Foreground="#E2E8F0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </Grid>
+                                <UniformGrid Columns="3" HorizontalAlignment="Stretch">
+                                    <local:RotaryDial x:Name="FrontBassDial" Label="BASS" Minimum="-12" Maximum="12" Step="1" DefaultValue="0" IsBipolar="True" UnitSuffix=" dB" AccentBrush="#3B82F6" ValueChanged="FrontEqDial_ValueChanged"/>
+                                    <local:RotaryDial x:Name="FrontTrebleDial" Label="TREBLE" Minimum="-12" Maximum="12" Step="1" DefaultValue="0" IsBipolar="True" UnitSuffix=" dB" AccentBrush="#3B82F6" ValueChanged="FrontEqDial_ValueChanged"/>
+                                    <local:RotaryDial x:Name="FrontWidthDial" Label="WIDTH" Minimum="0" Maximum="200" Step="5" DefaultValue="100" Value="100" IsBipolar="False" UnitSuffix="%" AccentBrush="#3B82F6" ValueChanged="FrontEqDial_ValueChanged"/>
+                                </UniformGrid>
                             </StackPanel>
                         </Border>
 
-                        <DockPanel Margin="0,0,0,4">
-                            <TextBlock Text="Signal &amp; Buffer" Foreground="#94A3B8" FontSize="11"/>
-                            <TextBlock x:Name="FrontBufferText" Text="Buf: -- ms" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Right"/>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="SIGNAL &amp; BUFFER" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="8.5" FontWeight="Bold"/>
+                            <TextBlock x:Name="FrontBufferText" Text="Buf: -- ms" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeMutedFgBrush}" FontSize="8.5" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <ProgressBar x:Name="FrontLevelBar" Height="8" Minimum="0" Maximum="1" Background="#0F172A" Foreground="#22C55E" BorderThickness="0"/>
+                        <local:SegmentedMeter x:Name="FrontLevelBar" PrimaryColor="#3B82F6"/>
                     </StackPanel>
                 </Border>
 
-                <!-- Rear Card -->
-                <Border Grid.Column="2" Background="#1E293B" CornerRadius="10" Padding="14">
+                <!-- Rear Channel Card -->
+                <Border Grid.Column="2" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                        CornerRadius="{DynamicResource ThemeCardRadius}" Padding="12,8">
                     <StackPanel>
-                        <DockPanel Margin="0,0,0,4">
-                            <TextBlock Text="REAR / PROJECTOR" FontSize="13" FontWeight="Bold" Foreground="#A78BFA" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-                            <Button x:Name="RearLayoutButton" Content="MONO" DockPanel.Dock="Right" HorizontalAlignment="Right" Padding="10,3" FontSize="11" Click="RearLayoutButton_Click"/>
+                        <DockPanel Margin="0,0,0,2">
+                            <Border Background="{DynamicResource ThemeHeaderBarBgBrush}" CornerRadius="{DynamicResource ThemeControlRadius}" Padding="6,1" VerticalAlignment="Center" DockPanel.Dock="Left">
+                                <TextBlock Text="REAR · PROJECTOR" FontFamily="{StaticResource SlateMono}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ThemeHeaderBarFgBrush}"/>
+                            </Border>
+                            <Button x:Name="RearLayoutButton" Content="MONO" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeRearAccentBrush}" Foreground="{DynamicResource ThemeRearTextBrush}"
+                                    Padding="8,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="RearLayoutButton_Click"/>
                         </DockPanel>
-                        <TextBlock x:Name="RearAutoText" Text="Auto: single-speaker" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,10"/>
+                        <TextBlock x:Name="RearAutoText" Text="Auto: single-speaker" FontSize="9.5" Foreground="{DynamicResource ThemeSubtleFgBrush}" Margin="0,0,0,5"/>
 
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="Delay Compensation" Foreground="#E2E8F0" FontSize="12"/>
-                            <TextBlock x:Name="RearDelayValueText" Text="150 ms" Foreground="#A78BFA" FontWeight="Bold" HorizontalAlignment="Right"/>
+                        <DockPanel Margin="0,0,0,0">
+                            <TextBlock Text="Delay Compensation" Foreground="{DynamicResource ThemeFgBrush}" FontSize="10.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="RearDelayValueText" Text="150 ms" FontFamily="{StaticResource SlateMono}" FontSize="14.5" Foreground="{DynamicResource ThemeRearTextBrush}" FontWeight="Bold" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <Slider x:Name="RearDelaySlider" Minimum="0" Maximum="600" ValueChanged="RearDelaySlider_ValueChanged"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,5,0,12">
-                            <Button Content="-5 ms" Margin="0,0,6,0" Padding="8,2" FontSize="11" Click="AdjustRearDelay_Click" Tag="-5"/>
-                            <Button Content="-1 ms" Margin="0,0,6,0" Padding="8,2" FontSize="11" Click="AdjustRearDelay_Click" Tag="-1"/>
-                            <Button Content="+1 ms" Margin="0,0,6,0" Padding="8,2" FontSize="11" Click="AdjustRearDelay_Click" Tag="1"/>
-                            <Button Content="+5 ms" Padding="8,2" FontSize="11" Click="AdjustRearDelay_Click" Tag="5"/>
+                        <Slider x:Name="RearDelaySlider" Minimum="0" Maximum="600" Foreground="{DynamicResource ThemeRearAccentBrush}" ValueChanged="RearDelaySlider_ValueChanged"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,6">
+                            <Button Content="-5 ms" Margin="0,0,4,0" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustRearDelay_Click" Tag="-5"/>
+                            <Button Content="-1 ms" Margin="0,0,4,0" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustRearDelay_Click" Tag="-1"/>
+                            <Button Content="+1 ms" Margin="0,0,4,0" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustRearDelay_Click" Tag="1"/>
+                            <Button Content="+5 ms" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9.5" Click="AdjustRearDelay_Click" Tag="5"/>
                         </StackPanel>
 
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="Channel Volume" Foreground="#E2E8F0" FontSize="12"/>
-                            <TextBlock x:Name="RearVolValueText" Text="100%" Foreground="#E2E8F0" FontWeight="Bold" HorizontalAlignment="Right"/>
+                        <DockPanel Margin="0,0,0,0">
+                            <TextBlock Text="Channel Volume" Foreground="{DynamicResource ThemeFgBrush}" FontSize="10.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="RearVolValueText" Text="100%" FontFamily="{StaticResource SlateMono}" FontSize="14.5" Foreground="{DynamicResource ThemeFgBrush}" FontWeight="Bold" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <Slider x:Name="RearVolSlider" Minimum="0" Maximum="200" ValueChanged="RearVolSlider_ValueChanged" Margin="0,0,0,3"/>
-                        <DockPanel Margin="0,0,0,10">
-                            <TextBlock x:Name="RearVolDetailText" Text="Win: 100%" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
-                            <CheckBox x:Name="RearLoudnessCheck" Content="Auto Loudness" Foreground="#CBD5E1" FontSize="11"
-                                      HorizontalAlignment="Right" Checked="RearLoudnessCheck_Changed" Unchecked="RearLoudnessCheck_Changed"/>
+                        <Slider x:Name="RearVolSlider" Minimum="0" Maximum="200" Foreground="{DynamicResource ThemeFgBrush}" ValueChanged="RearVolSlider_ValueChanged"/>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock x:Name="RearVolDetailText" Text="Win: 100%" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" VerticalAlignment="Center"/>
+                            <CheckBox x:Name="RearLoudnessCheck" Content="Auto Loudness" HorizontalAlignment="Right" Checked="RearLoudnessCheck_Changed" Unchecked="RearLoudnessCheck_Changed"/>
                         </DockPanel>
 
-                        <!-- Rear EQ & Spatial -->
-                        <Border Background="#0F172A" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                        <!-- Tone & Spatial Rotary Dials -->
+                        <Border Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                CornerRadius="{DynamicResource ThemeSubCardRadius}" Padding="8,5" Margin="0,0,0,6">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock Text="TONE &amp; SPATIAL" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                                    <Button Content="Flat" Padding="8,1" FontSize="10" HorizontalAlignment="Right" Click="ResetRearEq_Click"/>
+                                <DockPanel Margin="0,0,0,2">
+                                    <TextBlock Text="TONE &amp; SPATIAL" FontFamily="{StaticResource SlateMono}" FontSize="8.5" FontWeight="Bold" Foreground="{DynamicResource ThemeSubtleFgBrush}" VerticalAlignment="Center"/>
+                                    <Button Content="Flat" Padding="7,1" FontFamily="{StaticResource SlateMono}" FontSize="9" HorizontalAlignment="Right" Click="ResetRearEq_Click"/>
                                 </DockPanel>
-
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="52"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="48"/>
-                                    </Grid.ColumnDefinitions>
-
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Bass" Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
-                                    <Slider x:Name="RearBassSlider" Grid.Row="0" Grid.Column="1" Minimum="-12" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RearEqSlider_ValueChanged" Margin="4,3"/>
-                                    <TextBlock x:Name="RearBassText" Grid.Row="0" Grid.Column="2" Text="0 dB" Foreground="#E2E8F0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Treble" Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center"/>
-                                    <Slider x:Name="RearTrebleSlider" Grid.Row="1" Grid.Column="1" Minimum="-12" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="RearEqSlider_ValueChanged" Margin="4,3"/>
-                                    <TextBlock x:Name="RearTrebleText" Grid.Row="1" Grid.Column="2" Text="0 dB" Foreground="#E2E8F0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-
-                                    <TextBlock x:Name="RearWidthLabel" Grid.Row="2" Grid.Column="0" Text="Spatial" Foreground="#CBD5E1" FontSize="11" VerticalAlignment="Center" ToolTip="Stereo width (when Stereo) or surround ambience ratio (when Mono)"/>
-                                    <Slider x:Name="RearWidthSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="200" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="RearEqSlider_ValueChanged" Margin="4,3"/>
-                                    <TextBlock x:Name="RearWidthText" Grid.Row="2" Grid.Column="2" Text="100%" Foreground="#E2E8F0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </Grid>
+                                <UniformGrid Columns="3" HorizontalAlignment="Stretch">
+                                    <local:RotaryDial x:Name="RearBassDial" Label="BASS" Minimum="-12" Maximum="12" Step="1" DefaultValue="0" IsBipolar="True" UnitSuffix=" dB" AccentBrush="#06B6D4" ValueChanged="RearEqDial_ValueChanged"/>
+                                    <local:RotaryDial x:Name="RearTrebleDial" Label="TREBLE" Minimum="-12" Maximum="12" Step="1" DefaultValue="0" IsBipolar="True" UnitSuffix=" dB" AccentBrush="#06B6D4" ValueChanged="RearEqDial_ValueChanged"/>
+                                    <local:RotaryDial x:Name="RearWidthDial" Label="SPATIAL" Minimum="0" Maximum="200" Step="5" DefaultValue="100" Value="100" IsBipolar="False" UnitSuffix="%" AccentBrush="#06B6D4" ValueChanged="RearEqDial_ValueChanged"/>
+                                </UniformGrid>
                             </StackPanel>
                         </Border>
 
-                        <DockPanel Margin="0,0,0,4">
-                            <TextBlock Text="Signal &amp; Buffer" Foreground="#94A3B8" FontSize="11"/>
-                            <TextBlock x:Name="RearBufferText" Text="Buf: -- ms" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Right"/>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="SIGNAL &amp; BUFFER" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="8.5" FontWeight="Bold"/>
+                            <TextBlock x:Name="RearBufferText" Text="Buf: -- ms" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeMutedFgBrush}" FontSize="8.5" HorizontalAlignment="Right"/>
                         </DockPanel>
-                        <ProgressBar x:Name="RearLevelBar" Height="8" Minimum="0" Maximum="1" Background="#0F172A" Foreground="#A78BFA" BorderThickness="0"/>
+                        <local:SegmentedMeter x:Name="RearLevelBar" PrimaryColor="#06B6D4"/>
                     </StackPanel>
                 </Border>
             </Grid>
 
-            <!-- Row 4: Bottom Mode & Stability Bar -->
-            <Border Grid.Row="4" Background="#1E293B" CornerRadius="10" Padding="12">
+            <!-- Row 4: Footer Mode & Stability Strip -->
+            <Border Grid.Row="4" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                    CornerRadius="{DynamicResource ThemeCardRadius}" Padding="10,7">
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                        <TextBlock Text="Rear Mode:" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" Margin="0,0,8,0"/>
-                        <ComboBox x:Name="RearModeCombo" Width="195" Padding="6,3" SelectionChanged="RearModeCombo_SelectionChanged" Margin="0,0,12,0">
+                        <TextBlock Text="REAR MODE" FontFamily="{StaticResource SlateMono}" VerticalAlignment="Center" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" FontWeight="Bold" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="RearModeCombo" Width="195" Padding="6,3" FontSize="10.5" SelectionChanged="RearModeCombo_SelectionChanged" Margin="0,0,12,0">
                             <ComboBoxItem Content="Ambient Surround (5.1 / L-R)"/>
                             <ComboBoxItem Content="Stereo Mirror (Copy Front)"/>
                         </ComboBox>
-                        <CheckBox x:Name="CinemaDspCheck" Content="Cinema Surround DSP" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="11"
+                        <CheckBox x:Name="CinemaDspCheck" Content="Cinema Surround DSP" VerticalAlignment="Center"
                                   ToolTip="Dynamic vocal ducking (keeps speech upfront) and 120 Hz bass protection on rear"
                                   Checked="CinemaDspCheck_Changed" Unchecked="CinemaDspCheck_Changed"/>
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <TextBlock Text="Stability Buffer:" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" Margin="0,0,8,0"/>
-                        <ComboBox x:Name="BufferProfileCombo" Width="195" Padding="6,3" SelectionChanged="BufferProfileCombo_SelectionChanged">
+                        <TextBlock Text="BUFFER" FontFamily="{StaticResource SlateMono}" VerticalAlignment="Center" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" FontWeight="Bold" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="BufferProfileCombo" Width="185" Padding="6,3" FontSize="10.5" SelectionChanged="BufferProfileCombo_SelectionChanged">
                             <ComboBoxItem Content="Low Latency (60 ms)"/>
                             <ComboBoxItem Content="Balanced BT+HDMI (90 ms)"/>
                             <ComboBoxItem Content="Ultra-Stable (130 ms)"/>
@@ -314,5 +469,25 @@
                 </DockPanel>
             </Border>
         </Grid>
-    </ScrollViewer>
+            </Grid>
+        </Viewbox>
+
+        <!-- Subtle EL Scanline Overlay (only visible in Amber Console theme) -->
+        <Rectangle x:Name="ImaxScanlineOverlay" IsHitTestVisible="False" Visibility="Collapsed" Opacity="0.14">
+            <Rectangle.Fill>
+                <DrawingBrush TileMode="Tile" Viewport="0,0,4,3" ViewportUnits="Absolute">
+                    <DrawingBrush.Drawing>
+                        <GeometryDrawing Brush="#000000">
+                            <GeometryDrawing.Geometry>
+                                <RectangleGeometry Rect="0,2,4,1"/>
+                            </GeometryDrawing.Geometry>
+                        </GeometryDrawing>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+
+        <!-- Discrete EL Pixel-Matrix Cursor Overlay (on top, click-through so it lights over cards too) -->
+        <Canvas x:Name="ImaxMousePixelGrid" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True"/>
+    </Grid>
 </Window>

@@ -23,6 +23,26 @@ public partial class MainWindow : Window
     }
 
     private const int WmHotkey = 0x0312;
+    private const int WmSizing = 0x0214;
+    private const int WmszLeft = 1;
+    private const int WmszRight = 2;
+    private const int WmszTop = 3;
+    private const int WmszTopLeft = 4;
+    private const int WmszTopRight = 5;
+    private const int WmszBottom = 6;
+    private const int WmszBottomLeft = 7;
+    private const int WmszBottomRight = 8;
+
+    private double _designAspectRatio = 940.0 / 685.0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
     private const int HotkeyVolUpId = 9001;
     private const int HotkeyVolDownId = 9002;
     private const int HotkeyMuteId = 9003;
@@ -48,6 +68,14 @@ public partial class MainWindow : Window
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmwaCaptionColor = 35;
+    private const int DwmwaTextColor = 36;
+
     private readonly MMDeviceEnumerator _enumerator = new();
     private readonly RouterConfig _config;
     private readonly DispatcherTimer _meterTimer;
@@ -61,16 +89,22 @@ public partial class MainWindow : Window
 
     private AudioRouterEngine? _engine;
     private HwndSource? _hwndSource;
+    private float _smoothFrontLevel;
+    private float _smoothRearLevel;
     private bool _suppressEvents;
     private bool _isExplicitExit;
     private bool _shownTrayHint;
+    private readonly List<System.Windows.Shapes.Rectangle> _pixelPool = new();
 
     public MainWindow(bool startMinimized = false)
     {
         _suppressEvents = true;
         _config = RouterConfig.Load();
+        ThemeManager.Apply(_config.Theme);
 
         InitializeComponent();
+        InitializePixelGlowPool();
+        ApplyThemeVisuals(_config.Theme);
         InitializeTrayIcon();
 
         PopulateDevices();
@@ -86,6 +120,8 @@ public partial class MainWindow : Window
 
         KeyDown += MainWindow_KeyDown;
         Closing += MainWindow_Closing;
+        PreviewMouseMove += MainWindow_MouseMove;
+        Loaded += (_, _) => FitToScreenWorkArea();
 
         if (startMinimized)
         {
@@ -159,22 +195,38 @@ public partial class MainWindow : Window
 
     private static Drawing.Icon CreateAppTrayIcon()
     {
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                var exeIcon = Drawing.Icon.ExtractAssociatedIcon(exePath);
+                if (exeIcon != null) return exeIcon;
+            }
+        }
+        catch
+        {
+            // Fall back to programmatic icon
+        }
+
         using var bmp = new Drawing.Bitmap(32, 32);
         using (var g = Drawing.Graphics.FromImage(bmp))
         {
             g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var bgBrush = new Drawing.SolidBrush(Drawing.Color.FromArgb(15, 23, 42));
+            using var bgBrush = new Drawing.SolidBrush(Drawing.Color.FromArgb(9, 9, 11));
             g.FillEllipse(bgBrush, 1, 1, 30, 30);
 
-            using var ringPen = new Drawing.Pen(Drawing.Color.FromArgb(56, 189, 248), 2f);
-            g.DrawEllipse(ringPen, 2, 2, 28, 28);
+            using var ringPen = new Drawing.Pen(Drawing.Color.FromArgb(39, 39, 42), 1.5f);
+            g.DrawEllipse(ringPen, 1.5f, 1.5f, 29, 29);
 
-            // Stylized dual-channel bars (Cyan Front + Purple Rear)
-            using var frontBrush = new Drawing.SolidBrush(Drawing.Color.FromArgb(56, 189, 248));
-            using var rearBrush = new Drawing.SolidBrush(Drawing.Color.FromArgb(167, 139, 250));
-            g.FillRectangle(frontBrush, 9, 10, 4, 12);
-            g.FillRectangle(frontBrush, 14, 7, 4, 18);
-            g.FillRectangle(rearBrush, 19, 11, 4, 10);
+            using var stemPen = new Drawing.Pen(Drawing.Color.FromArgb(16, 185, 129), 3f);
+            using var frontPen = new Drawing.Pen(Drawing.Color.FromArgb(59, 130, 246), 2.5f);
+            using var rearPen = new Drawing.Pen(Drawing.Color.FromArgb(6, 182, 212), 2.5f);
+            using var nodeBrush = new Drawing.SolidBrush(Drawing.Color.FromArgb(250, 250, 250));
+            g.DrawLine(stemPen, 5, 16, 13, 16);
+            g.DrawLine(frontPen, 13, 16, 25, 9);
+            g.DrawLine(rearPen, 13, 16, 25, 23);
+            g.FillEllipse(nodeBrush, 11, 13, 6, 6);
         }
 
         IntPtr hIcon = bmp.GetHicon();
@@ -221,11 +273,47 @@ public partial class MainWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         _hwndSource = HwndSource.FromHwnd(handle);
         _hwndSource?.AddHook(WndProc);
+        ApplyTitleBarTheme(_config.Theme);
         RegisterGlobalHotkeys();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == WmSizing && lParam != IntPtr.Zero)
+        {
+            var rect = Marshal.PtrToStructure<WinRect>(lParam);
+            int edge = wParam.ToInt32();
+            int width = rect.Right - rect.Left;
+            int height = rect.Bottom - rect.Top;
+
+            if (edge == WmszLeft || edge == WmszRight)
+            {
+                height = (int)Math.Round(width / _designAspectRatio);
+                rect.Bottom = rect.Top + height;
+            }
+            else if (edge == WmszTop || edge == WmszBottom)
+            {
+                width = (int)Math.Round(height * _designAspectRatio);
+                rect.Right = rect.Left + width;
+            }
+            else
+            {
+                height = (int)Math.Round(width / _designAspectRatio);
+                if (edge == WmszTopLeft || edge == WmszTopRight)
+                {
+                    rect.Top = rect.Bottom - height;
+                }
+                else
+                {
+                    rect.Bottom = rect.Top + height;
+                }
+            }
+
+            Marshal.StructureToPtr(rect, lParam, fDeleteOld: false);
+            handled = true;
+            return new IntPtr(1);
+        }
+
         if (msg == WmHotkey)
         {
             int id = wParam.ToInt32();
@@ -332,16 +420,17 @@ public partial class MainWindow : Window
         FrontDelayValueText.Text = $"{(int)FrontDelaySlider.Value} ms";
         RearDelayValueText.Text = $"{(int)RearDelaySlider.Value} ms";
 
-        FrontBassSlider.Value = Math.Clamp(_config.FrontBassDb, -12, 12);
-        FrontTrebleSlider.Value = Math.Clamp(_config.FrontTrebleDb, -12, 12);
-        FrontWidthSlider.Value = Math.Clamp(_config.FrontWidthPct, 0, 200);
-        RearBassSlider.Value = Math.Clamp(_config.RearBassDb, -12, 12);
-        RearTrebleSlider.Value = Math.Clamp(_config.RearTrebleDb, -12, 12);
-        RearWidthSlider.Value = Math.Clamp(_config.RearWidthPct, 0, 200);
-        UpdateEqLabels();
+        FrontBassDial.Value = Math.Clamp(_config.FrontBassDb, -12, 12);
+        FrontTrebleDial.Value = Math.Clamp(_config.FrontTrebleDb, -12, 12);
+        FrontWidthDial.Value = Math.Clamp(_config.FrontWidthPct, 0, 200);
+        RearBassDial.Value = Math.Clamp(_config.RearBassDb, -12, 12);
+        RearTrebleDial.Value = Math.Clamp(_config.RearTrebleDb, -12, 12);
+        RearWidthDial.Value = Math.Clamp(_config.RearWidthPct, 0, 200);
+        UpdateDiagramChips();
 
         UpdateVolumeLabels((int)FrontVolSlider.Value, (int)RearVolSlider.Value);
         UpdateMasterUi();
+        UpdatePresetActionButtons();
 
         RearLoudnessCheck.IsChecked = _config.RearLoudnessBoost;
         CinemaDspCheck.IsChecked = _config.CinemaSurroundDsp;
@@ -359,6 +448,7 @@ public partial class MainWindow : Window
             HotkeyScheme.Disabled => 3,
             _ => 0
         };
+        ThemeCombo.SelectedIndex = _config.Theme == AppTheme.ImaxAmber ? 1 : 0;
 
         UpdateDeviceBadgesAndWarnings();
         _suppressEvents = prev;
@@ -445,6 +535,8 @@ public partial class MainWindow : Window
             RearAutoText.Text = _config.RearMonoOverride.HasValue ? $"Manual override ({reason})" : reason;
         }
 
+        UpdateDiagramChips();
+
         RefreshCaptureVolumeBadge(capture);
 
         var warnings = new List<string>();
@@ -465,11 +557,11 @@ public partial class MainWindow : Window
         if (warnings.Count > 0)
         {
             WarningText.Text = string.Join(" ", warnings);
-            WarningText.Visibility = Visibility.Visible;
+            WarningBanner.Visibility = Visibility.Visible;
         }
         else
         {
-            WarningText.Visibility = Visibility.Collapsed;
+            WarningBanner.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -481,8 +573,10 @@ public partial class MainWindow : Window
             int capPct = (int)Math.Round(capture.AudioEndpointVolume.MasterVolumeLevelScalar * 100f);
             bool muted = capture.AudioEndpointVolume.Mute;
             CaptureWinVolButton.Content = muted ? "Cable: MUTED" : $"Cable Vol: {capPct}%";
-            CaptureWinVolButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
-                muted || capPct < 90 ? "#D97706" : "#0369A1"));
+            bool low = muted || capPct < 90;
+            CaptureWinVolButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(low ? "#1AF59E0B" : "#1A06B6D4"));
+            CaptureWinVolButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(low ? "#33F59E0B" : "#3306B6D4"));
+            CaptureWinVolButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(low ? "#FBBF24" : "#22D3EE"));
         }
         catch
         {
@@ -532,10 +626,14 @@ public partial class MainWindow : Window
         int masterPct = (int)Math.Round(MasterVolSlider.Value);
         MasterVolValueText.Text = _config.MasterMuted ? "MUTED" : $"{masterPct}%";
         MasterVolValueText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
-            _config.MasterMuted ? "#F87171" : "#F8FAFC"));
+            _config.MasterMuted ? "#F87171" : "#FAFAFA"));
         MasterMuteButton.Content = _config.MasterMuted ? "Unmute" : "Mute";
         MasterMuteButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
-            _config.MasterMuted ? "#DC2626" : "#334155"));
+            _config.MasterMuted ? "#1AEF4444" : "#18181B"));
+        MasterMuteButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+            _config.MasterMuted ? "#33EF4444" : "#27272A"));
+        MasterMuteButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+            _config.MasterMuted ? "#F87171" : "#FAFAFA"));
     }
 
     private void StartStopButton_Click(object sender, RoutedEventArgs e)
@@ -604,16 +702,19 @@ public partial class MainWindow : Window
             ApplyEqToEngine();
             _engine.Start();
 
-            StatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
-            StatusText.Text = "RUNNING";
-            StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
+            StatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#1F1600" : "#1A10B981"));
+            StatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFBF24" : "#3310B981"));
+            StatusText.Text = _config.Theme == AppTheme.ImaxAmber ? "** ACTIVE **" : "● RUNNING";
+            StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFD147" : "#34D399"));
 
             string inRate = $"{_engine.CaptureSampleRate / 1000.0:0.#} kHz";
             string outRates = $"{_engine.FrontDeviceSampleRate / 1000.0:0.#}k / {_engine.RearDeviceSampleRate / 1000.0:0.#}k";
             FormatText.Text = $"{inRate} {_engine.CaptureBitsPerSample}-bit • {_engine.CaptureChannels}ch  |  Out: {outRates}";
 
-            StartStopButton.Content = "Stop Routing";
-            StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DC2626"));
+            StartStopButton.Content = _config.Theme == AppTheme.ImaxAmber ? "STOP" : "Stop Routing";
+            StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#F5B01C" : "#1AEF4444"));
+            StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFD147" : "#33EF4444"));
+            StartStopButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#040300" : "#F87171"));
             TestPulseButton.IsEnabled = true;
 
             CaptureCombo.IsEnabled = false;
@@ -641,19 +742,25 @@ public partial class MainWindow : Window
         _engine?.Dispose();
         _engine = null;
 
-        StatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"));
-        StatusText.Text = "STOPPED";
-        StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
-        FormatText.Text = "Stopped";
+        StatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#0C0900" : "#18181B"));
+        StatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#D99B16" : "#27272A"));
+        StatusText.Text = _config.Theme == AppTheme.ImaxAmber ? "STANDBY" : "STOPPED";
+        StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#D99B16" : "#A1A1AA"));
+        FormatText.Text = _config.Theme == AppTheme.ImaxAmber ? "SHOW LOCAL - STANDBY" : "Stopped";
 
-        StartStopButton.Content = "Start Routing";
-        StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#16A34A"));
+        StartStopButton.Content = _config.Theme == AppTheme.ImaxAmber ? "RUN" : "Start Routing";
+        StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#140F00" : "#FAFAFA"));
+        StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFBF24" : "#FAFAFA"));
+        StartStopButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFBF24" : "#09090B"));
         TestPulseButton.IsEnabled = false;
 
         FrontLevelBar.Value = 0;
         RearLevelBar.Value = 0;
         FrontBufferText.Text = "Buf: -- ms";
         RearBufferText.Text = "Buf: -- ms";
+        _smoothFrontLevel = 0;
+        _smoothRearLevel = 0;
+        UpdateWaveAnimations(0, 0);
 
         CaptureCombo.IsEnabled = true;
         FrontCombo.IsEnabled = true;
@@ -697,7 +804,9 @@ public partial class MainWindow : Window
         FrontDelayValueText.Text = $"{ms} ms";
         if (_engine != null) _engine.FrontDelayMs = ms;
         _config.FrontDelayMs = ms;
+        UpdateDiagramChips();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void RearDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -707,7 +816,9 @@ public partial class MainWindow : Window
         RearDelayValueText.Text = $"{ms} ms";
         if (_engine != null) _engine.RearDelayMs = ms;
         _config.RearDelayMs = ms;
+        UpdateDiagramChips();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void AdjustFrontDelay_Click(object sender, RoutedEventArgs e)
@@ -735,6 +846,7 @@ public partial class MainWindow : Window
         UpdateVolumeLabels(pct, (int)Math.Round(RearVolSlider.Value));
         _config.FrontVolumePct = pct;
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void RearVolSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -746,6 +858,7 @@ public partial class MainWindow : Window
         UpdateVolumeLabels((int)Math.Round(FrontVolSlider.Value), pct);
         _config.RearVolumePct = pct;
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void MasterVolSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -761,6 +874,7 @@ public partial class MainWindow : Window
         if (_engine != null) _engine.MasterGain = pct / 100f;
         UpdateMasterUi();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void MasterMuteButton_Click(object sender, RoutedEventArgs e) => ToggleMasterMute();
@@ -798,44 +912,139 @@ public partial class MainWindow : Window
         if (!string.IsNullOrEmpty(_config.ActivePresetName) && _config.Presets.ContainsKey(_config.ActivePresetName))
         {
             PresetCombo.SelectedItem = _config.ActivePresetName;
-            PresetNameBox.Text = _config.ActivePresetName;
         }
         else if (names.Count > 0)
         {
             PresetCombo.SelectedIndex = 0;
-            PresetNameBox.Text = names[0];
+            _config.ActivePresetName = names[0];
         }
         else
         {
             PresetCombo.SelectedItem = null;
-            PresetNameBox.Text = string.Empty;
         }
 
         _suppressEvents = prev;
+        UpdatePresetActionButtons();
     }
 
     private void PresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressEvents) return;
         if (PresetCombo.SelectedItem is not string name) return;
-        PresetNameBox.Text = name;
         if (_config.Presets.TryGetValue(name, out var preset))
         {
             ApplyPreset(name, preset);
         }
     }
 
-    private void LoadPresetButton_Click(object sender, RoutedEventArgs e)
+    private bool IsActivePresetDirty()
     {
-        string? name = PresetCombo.SelectedItem as string;
-        if (string.IsNullOrEmpty(name) || !_config.Presets.TryGetValue(name, out var preset))
+        if (string.IsNullOrEmpty(_config.ActivePresetName)
+            || !_config.Presets.TryGetValue(_config.ActivePresetName, out var p))
         {
-            PresetStatusText.Text = "Select a preset to load";
+            return false;
+        }
+
+        return p.FrontDelayMs != (int)Math.Round(FrontDelaySlider.Value)
+            || p.RearDelayMs != (int)Math.Round(RearDelaySlider.Value)
+            || p.FrontVolumePct != (int)Math.Round(FrontVolSlider.Value)
+            || p.RearVolumePct != (int)Math.Round(RearVolSlider.Value)
+            || p.MasterVolumePct != (int)Math.Round(MasterVolSlider.Value)
+            || MathF.Abs(p.FrontBassDb - (float)Math.Round(FrontBassDial.Value)) > 0.1f
+            || MathF.Abs(p.FrontTrebleDb - (float)Math.Round(FrontTrebleDial.Value)) > 0.1f
+            || p.FrontWidthPct != (int)Math.Round(FrontWidthDial.Value)
+            || MathF.Abs(p.RearBassDb - (float)Math.Round(RearBassDial.Value)) > 0.1f
+            || MathF.Abs(p.RearTrebleDb - (float)Math.Round(RearTrebleDial.Value)) > 0.1f
+            || p.RearWidthPct != (int)Math.Round(RearWidthDial.Value)
+            || p.RearMode != _config.RearMode
+            || p.RearLoudnessBoost != (RearLoudnessCheck.IsChecked == true)
+            || p.CinemaSurroundDsp != (CinemaDspCheck.IsChecked == true)
+            || p.FrontMonoOverride != _config.FrontMonoOverride
+            || p.RearMonoOverride != _config.RearMonoOverride
+            || p.BufferProfile != _config.BufferProfile;
+    }
+
+    private void UpdatePresetActionButtons()
+    {
+        if (NewPresetBtn == null) return;
+
+        bool dirty = IsActivePresetDirty();
+        NewPresetBtn.Visibility = dirty ? Visibility.Collapsed : Visibility.Visible;
+        DeletePresetBtn.Visibility = dirty ? Visibility.Collapsed : Visibility.Visible;
+        DeletePresetBtn.IsEnabled = PresetCombo.SelectedItem is string;
+
+        SaveDirtyPresetBtn.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+        ResetDirtyPresetBtn.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+
+        if (dirty && !string.IsNullOrEmpty(_config.ActivePresetName))
+        {
+            PresetStatusText.Text = "Modified";
+            PresetStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FBBF24"));
+        }
+        else if (PresetStatusText.Text == "Modified")
+        {
+            PresetStatusText.Text = "";
+        }
+    }
+
+    private void NewPresetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        PresetNameBox.Text = string.Empty;
+        PresetMainBar.Visibility = Visibility.Collapsed;
+        PresetNewBar.Visibility = Visibility.Visible;
+        PresetNameBox.Focus();
+    }
+
+    private void CancelNewPresetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        PresetNewBar.Visibility = Visibility.Collapsed;
+        PresetMainBar.Visibility = Visibility.Visible;
+    }
+
+    private void PresetNameBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            ConfirmNewPresetBtn_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CancelNewPresetBtn_Click(sender, new RoutedEventArgs());
+            e.Handled = true;
+        }
+    }
+
+    private void ConfirmNewPresetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        string name = PresetNameBox.Text.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            PresetStatusText.Text = "Name required";
+            PresetStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FBBF24"));
             return;
         }
 
-        PresetNameBox.Text = name;
-        ApplyPreset(name, preset);
+        SavePresetByName(name);
+        PresetNewBar.Visibility = Visibility.Collapsed;
+        PresetMainBar.Visibility = Visibility.Visible;
+    }
+
+    private void SaveDirtyPresetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_config.ActivePresetName))
+        {
+            SavePresetByName(_config.ActivePresetName);
+        }
+    }
+
+    private void ResetDirtyPresetBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_config.ActivePresetName)
+            && _config.Presets.TryGetValue(_config.ActivePresetName, out var preset))
+        {
+            ApplyPreset(_config.ActivePresetName, preset);
+        }
     }
 
     private void ApplyPreset(string name, AudioPreset preset)
@@ -881,17 +1090,12 @@ public partial class MainWindow : Window
         }
 
         PresetStatusText.Text = $"Loaded '{name}'";
+        PresetStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#34D399"));
+        UpdatePresetActionButtons();
     }
 
-    private void SavePresetButton_Click(object sender, RoutedEventArgs e)
+    private void SavePresetByName(string name)
     {
-        string name = PresetNameBox.Text.Trim();
-        if (string.IsNullOrEmpty(name))
-        {
-            PresetStatusText.Text = "Enter a preset name";
-            return;
-        }
-
         var preset = new AudioPreset
         {
             FrontDelayMs = (int)Math.Round(FrontDelaySlider.Value),
@@ -899,12 +1103,12 @@ public partial class MainWindow : Window
             FrontVolumePct = (int)Math.Round(FrontVolSlider.Value),
             RearVolumePct = (int)Math.Round(RearVolSlider.Value),
             MasterVolumePct = (int)Math.Round(MasterVolSlider.Value),
-            FrontBassDb = (float)Math.Round(FrontBassSlider.Value),
-            FrontTrebleDb = (float)Math.Round(FrontTrebleSlider.Value),
-            FrontWidthPct = (int)Math.Round(FrontWidthSlider.Value),
-            RearBassDb = (float)Math.Round(RearBassSlider.Value),
-            RearTrebleDb = (float)Math.Round(RearTrebleSlider.Value),
-            RearWidthPct = (int)Math.Round(RearWidthSlider.Value),
+            FrontBassDb = (float)Math.Round(FrontBassDial.Value),
+            FrontTrebleDb = (float)Math.Round(FrontTrebleDial.Value),
+            FrontWidthPct = (int)Math.Round(FrontWidthDial.Value),
+            RearBassDb = (float)Math.Round(RearBassDial.Value),
+            RearTrebleDb = (float)Math.Round(RearTrebleDial.Value),
+            RearWidthPct = (int)Math.Round(RearWidthDial.Value),
             RearMode = _config.RearMode,
             RearLoudnessBoost = RearLoudnessCheck.IsChecked == true,
             CinemaSurroundDsp = CinemaDspCheck.IsChecked == true,
@@ -919,73 +1123,276 @@ public partial class MainWindow : Window
 
         RefreshPresetList();
         PresetStatusText.Text = $"Saved '{name}'";
+        PresetStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#34D399"));
     }
 
-    private void FrontEqSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void FrontEqDial_ValueChanged(object? sender, double e)
     {
         if (_suppressEvents) return;
-        _config.FrontBassDb = (float)Math.Round(FrontBassSlider.Value);
-        _config.FrontTrebleDb = (float)Math.Round(FrontTrebleSlider.Value);
-        _config.FrontWidthPct = (int)Math.Round(FrontWidthSlider.Value);
-        UpdateEqLabels();
+        _config.FrontBassDb = (float)Math.Round(FrontBassDial.Value);
+        _config.FrontTrebleDb = (float)Math.Round(FrontTrebleDial.Value);
+        _config.FrontWidthPct = (int)Math.Round(FrontWidthDial.Value);
         ApplyEqToEngine();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
-    private void RearEqSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void RearEqDial_ValueChanged(object? sender, double e)
     {
         if (_suppressEvents) return;
-        _config.RearBassDb = (float)Math.Round(RearBassSlider.Value);
-        _config.RearTrebleDb = (float)Math.Round(RearTrebleSlider.Value);
-        _config.RearWidthPct = (int)Math.Round(RearWidthSlider.Value);
-        UpdateEqLabels();
+        _config.RearBassDb = (float)Math.Round(RearBassDial.Value);
+        _config.RearTrebleDb = (float)Math.Round(RearTrebleDial.Value);
+        _config.RearWidthPct = (int)Math.Round(RearWidthDial.Value);
         ApplyEqToEngine();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void ResetFrontEq_Click(object sender, RoutedEventArgs e)
     {
         bool prev = _suppressEvents;
         _suppressEvents = true;
-        FrontBassSlider.Value = 0;
-        FrontTrebleSlider.Value = 0;
-        FrontWidthSlider.Value = 100;
+        FrontBassDial.Value = 0;
+        FrontTrebleDial.Value = 0;
+        FrontWidthDial.Value = 100;
         _suppressEvents = prev;
 
         _config.FrontBassDb = 0;
         _config.FrontTrebleDb = 0;
         _config.FrontWidthPct = 100;
-        UpdateEqLabels();
         ApplyEqToEngine();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void ResetRearEq_Click(object sender, RoutedEventArgs e)
     {
         bool prev = _suppressEvents;
         _suppressEvents = true;
-        RearBassSlider.Value = 0;
-        RearTrebleSlider.Value = 0;
-        RearWidthSlider.Value = 100;
+        RearBassDial.Value = 0;
+        RearTrebleDial.Value = 0;
+        RearWidthDial.Value = 100;
         _suppressEvents = prev;
 
         _config.RearBassDb = 0;
         _config.RearTrebleDb = 0;
         _config.RearWidthPct = 100;
-        UpdateEqLabels();
         ApplyEqToEngine();
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
-    private void UpdateEqLabels()
+    private void UpdateDiagramChips()
     {
-        static string FormatDb(double v) => v > 0 ? $"+{v:0} dB" : $"{v:0} dB";
-        FrontBassText.Text = FormatDb(FrontBassSlider.Value);
-        FrontTrebleText.Text = FormatDb(FrontTrebleSlider.Value);
-        FrontWidthText.Text = $"{FrontWidthSlider.Value:0}%";
-        RearBassText.Text = FormatDb(RearBassSlider.Value);
-        RearTrebleText.Text = FormatDb(RearTrebleSlider.Value);
-        RearWidthText.Text = $"{RearWidthSlider.Value:0}%";
+        if (DiagramFrontChip == null || DiagramRearChip == null) return;
+        string frontMode = FrontLayoutButton?.Content?.ToString() ?? "STEREO";
+        string rearMode = RearLayoutButton?.Content?.ToString() ?? "MONO";
+        DiagramFrontChip.Text = $"FRONT · {frontMode} · {(int)Math.Round(FrontDelaySlider.Value)}ms";
+        DiagramRearChip.Text = $"REAR · {rearMode} · {(int)Math.Round(RearDelaySlider.Value)}ms";
+    }
+
+    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        _config.Theme = ThemeCombo.SelectedIndex == 1 ? AppTheme.ImaxAmber : AppTheme.Slate;
+        _config.Save();
+        ThemeManager.Apply(_config.Theme);
+        ApplyThemeVisuals(_config.Theme);
+    }
+
+    private void ApplyThemeVisuals(AppTheme theme)
+    {
+        bool imax = theme == AppTheme.ImaxAmber;
+        var frontColor = (Color)ColorConverter.ConvertFromString(imax ? "#FFBF24" : "#3B82F6");
+        var rearColor = (Color)ColorConverter.ConvertFromString(imax ? "#F59E0B" : "#06B6D4");
+        var offColor = (Color)ColorConverter.ConvertFromString(imax ? "#171100" : "#1C1C22");
+
+        var frontBrush = new SolidColorBrush(frontColor);
+        var rearBrush = new SolidColorBrush(rearColor);
+
+        FrontBassDial.AccentBrush = frontBrush;
+        FrontTrebleDial.AccentBrush = frontBrush;
+        FrontWidthDial.AccentBrush = frontBrush;
+        RearBassDial.AccentBrush = rearBrush;
+        RearTrebleDial.AccentBrush = rearBrush;
+        RearWidthDial.AccentBrush = rearBrush;
+
+        FrontLevelBar.PrimaryColor = frontColor;
+        FrontLevelBar.OffColor = offColor;
+        FrontLevelBar.SetSegmentRadius(imax ? 0.0 : 1.5);
+        RearLevelBar.PrimaryColor = rearColor;
+        RearLevelBar.OffColor = offColor;
+        RearLevelBar.SetSegmentRadius(imax ? 0.0 : 1.5);
+
+        FrontBassDial.SetImaxMode(imax);
+        FrontTrebleDial.SetImaxMode(imax);
+        FrontWidthDial.SetImaxMode(imax);
+        RearBassDial.SetImaxMode(imax);
+        RearTrebleDial.SetImaxMode(imax);
+        RearWidthDial.SetImaxMode(imax);
+
+        ImaxScanlineOverlay.Visibility = imax ? Visibility.Visible : Visibility.Collapsed;
+        ImaxMousePixelGrid.Visibility = imax ? Visibility.Visible : Visibility.Collapsed;
+        ApplyTitleBarTheme(theme);
+
+        // Align diagram geometry & stroke caps to pixel-matrix vs. rounded Slate aesthetic
+        RoomFloorRect.RadiusX = imax ? 0 : 6;
+        RoomFloorRect.RadiusY = imax ? 0 : 6;
+        ScreenWall.CornerRadius = new CornerRadius(imax ? 0 : 2);
+        ProjectorBox.CornerRadius = new CornerRadius(imax ? 0 : 6);
+        ProjectorLens.CornerRadius = new CornerRadius(imax ? 0 : 5.5);
+        ListenerOuter.CornerRadius = new CornerRadius(imax ? 0 : 8);
+        ListenerInner.CornerRadius = new CornerRadius(imax ? 0 : 3);
+        FrontSpeakerL.CornerRadius = new CornerRadius(imax ? 0 : 3);
+        FrontSpeakerR.CornerRadius = new CornerRadius(imax ? 0 : 3);
+        SpeakerDriverL1.CornerRadius = new CornerRadius(imax ? 0 : 4);
+        SpeakerDriverL2.CornerRadius = new CornerRadius(imax ? 0 : 2);
+        SpeakerDriverR1.CornerRadius = new CornerRadius(imax ? 0 : 4);
+        SpeakerDriverR2.CornerRadius = new CornerRadius(imax ? 0 : 2);
+
+        var cap = imax ? PenLineCap.Flat : PenLineCap.Round;
+        var dash = imax ? new DoubleCollection { 2.0, 1.5 } : null;
+        foreach (var wave in new[] { RearWave1, RearWave2, RearWave3, FrontWave1, FrontWave2, FrontWave3 })
+        {
+            wave.StrokeStartLineCap = cap;
+            wave.StrokeEndLineCap = cap;
+            wave.StrokeDashArray = dash;
+        }
+
+        ProjectionBeam.Fill = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop((Color)ColorConverter.ConvertFromString(imax ? "#55FFBF24" : "#4438BDF8"), 0),
+                new GradientStop((Color)ColorConverter.ConvertFromString(imax ? "#22D99B16" : "#1C67E8F9"), 0.5),
+                new GradientStop((Color)ColorConverter.ConvertFromString(imax ? "#08F59E0B" : "#06FAFAFA"), 1)
+            },
+            new Point(0, 0.5),
+            new Point(1, 0.5));
+
+        AppTitleText.Text = imax ? "AUDIOSPLITTER CONSOLE" : "AUDIOSPLITTER";
+        if (_engine == null)
+        {
+            StatusText.Text = imax ? "STANDBY" : "STOPPED";
+            FormatText.Text = imax ? "SHOW LOCAL - STANDBY" : "Ready to route audio";
+            StartStopButton.Content = imax ? "RUN" : "Start Routing";
+            StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#140F00" : "#FAFAFA"));
+            StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#FFBF24" : "#FAFAFA"));
+            StartStopButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#FFBF24" : "#09090B"));
+        }
+        else
+        {
+            StatusText.Text = imax ? "** ACTIVE **" : "● RUNNING";
+            StartStopButton.Content = imax ? "STOP" : "Stop Routing";
+            StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#F5B01C" : "#1AEF4444"));
+            StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#FFD147" : "#33EF4444"));
+            StartStopButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#040300" : "#F87171"));
+        }
+    }
+
+    private void InitializePixelGlowPool()
+    {
+        var pixelBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFBF24"));
+        // 13x13 grid of discrete 2.5x2.5px phosphor pixels snapped around cursor
+        for (int i = 0; i < 169; i++)
+        {
+            var r = new System.Windows.Shapes.Rectangle
+            {
+                Width = 2.5,
+                Height = 2.5,
+                Fill = pixelBrush,
+                Opacity = 0
+            };
+            _pixelPool.Add(r);
+            ImaxMousePixelGrid.Children.Add(r);
+        }
+    }
+
+    private void MainWindow_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_config.Theme != AppTheme.ImaxAmber || _pixelPool.Count == 0)
+        {
+            return;
+        }
+
+        Point pos = e.GetPosition(ImaxMousePixelGrid);
+        const double step = 6.0;
+        double baseX = Math.Round(pos.X / step) * step;
+        double baseY = Math.Round(pos.Y / step) * step;
+
+        int idx = 0;
+        for (int dy = -6; dy <= 6; dy++)
+        {
+            for (int dx = -6; dx <= 6; dx++)
+            {
+                var rect = _pixelPool[idx++];
+                double px = baseX + dx * step;
+                double py = baseY + dy * step;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+
+                if (dist > 6.2)
+                {
+                    rect.Opacity = 0;
+                    continue;
+                }
+
+                // Deterministic hash per grid cell so fixed background pixels twinkle organically
+                int gx = (int)(px / step);
+                int gy = (int)(py / step);
+                int hash = ((gx * 73856093) ^ (gy * 19349663)) & 0xFF;
+                double cellWeight = 0.35 + 0.65 * (hash / 255.0);
+                double falloff = Math.Max(0.0, 1.0 - (dist / 6.2));
+
+                Canvas.SetLeft(rect, px);
+                Canvas.SetTop(rect, py);
+                rect.Opacity = (hash % 3 == 0 ? 0.04 : 0.28) * falloff * falloff * cellWeight;
+            }
+        }
+    }
+
+    private void ApplyTitleBarTheme(AppTheme theme)
+    {
+        if (_hwndSource == null) return;
+        IntPtr hwnd = _hwndSource.Handle;
+
+        int dark = 1;
+        DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+
+        // COLORREF is 0x00BBGGRR
+        int captionColor = theme == AppTheme.ImaxAmber ? 0x00000508 : 0x000B0909;
+        int textColor = theme == AppTheme.ImaxAmber ? 0x0024BFFF : 0x00FAFAFA;
+        int borderColor = theme == AppTheme.ImaxAmber ? 0x000DA0E5 : 0x002A2727;
+
+        DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref captionColor, sizeof(int));
+        DwmSetWindowAttribute(hwnd, DwmwaTextColor, ref textColor, sizeof(int));
+        DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(int));
+    }
+
+    private void FitToScreenWorkArea()
+    {
+        RootPanel.Measure(new Size(940, double.PositiveInfinity));
+        double contentH = Math.Max(580.0, RootPanel.DesiredSize.Height);
+        // Account for non-client window titlebar + border so Viewbox has zero vertical letterboxing gap
+        double chromeH = SystemParameters.WindowCaptionHeight + SystemParameters.ResizeFrameHorizontalBorderHeight * 2 + 10;
+        double baseWindowH = contentH + chromeH;
+        _designAspectRatio = 940.0 / baseWindowH;
+
+        var workArea = SystemParameters.WorkArea;
+        double maxW = workArea.Width - 20;
+        double maxH = workArea.Height - 20;
+
+        // Launch at 1.2x natural size (clamped cleanly to screen work area)
+        double targetH = Math.Min(baseWindowH * 1.2, maxH);
+        double targetW = targetH * _designAspectRatio;
+        if (targetW > maxW)
+        {
+            targetW = maxW;
+            targetH = targetW / _designAspectRatio;
+        }
+
+        Width = targetW;
+        Height = targetH;
+        Left = workArea.Left + (workArea.Width - Width) / 2.0;
+        Top = workArea.Top + (workArea.Height - Height) / 2.0;
     }
 
     private void ApplyEqToEngine()
@@ -1001,17 +1408,24 @@ public partial class MainWindow : Window
 
     private void DeletePresetButton_Click(object sender, RoutedEventArgs e)
     {
-        string? name = PresetCombo.SelectedItem as string;
-        if (string.IsNullOrEmpty(name))
-        {
-            name = PresetNameBox.Text.Trim();
-        }
-        if (string.IsNullOrEmpty(name) || !_config.Presets.Remove(name))
+        if (PresetCombo.SelectedItem is not string name || !_config.Presets.ContainsKey(name))
         {
             PresetStatusText.Text = "No preset selected";
             return;
         }
 
+        var result = MessageBox.Show(
+            $"Delete preset '{name}'?",
+            "Delete Preset",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+
+        if (result != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _config.Presets.Remove(name);
         if (string.Equals(_config.ActivePresetName, name, StringComparison.OrdinalIgnoreCase))
         {
             _config.ActivePresetName = null;
@@ -1020,6 +1434,7 @@ public partial class MainWindow : Window
         _config.Save();
         RefreshPresetList();
         PresetStatusText.Text = $"Deleted '{name}'";
+        PresetStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A1A1AA"));
     }
 
     private void CaptureWinVolButton_Click(object sender, RoutedEventArgs e)
@@ -1050,6 +1465,7 @@ public partial class MainWindow : Window
         if (_engine != null) _engine.RearLoudnessBoost = enabled;
         _config.RearLoudnessBoost = enabled;
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void CinemaDspCheck_Changed(object sender, RoutedEventArgs e)
@@ -1059,6 +1475,7 @@ public partial class MainWindow : Window
         if (_engine != null) _engine.CinemaSurroundDsp = enabled;
         _config.CinemaSurroundDsp = enabled;
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void FrontLayoutButton_Click(object sender, RoutedEventArgs e)
@@ -1112,6 +1529,44 @@ public partial class MainWindow : Window
         RearLevelBar.Value = _engine.RearLevel;
         FrontBufferText.Text = $"Buf: {_engine.FrontBufferMs:0} ms";
         RearBufferText.Text = $"Buf: {_engine.RearBufferMs:0} ms";
+
+        _smoothFrontLevel = _smoothFrontLevel * 0.50f + _engine.FrontLevel * 0.50f;
+        _smoothRearLevel = _smoothRearLevel * 0.50f + _engine.RearLevel * 0.50f;
+        UpdateWaveAnimations(_smoothFrontLevel, _smoothRearLevel);
+    }
+
+    private void UpdateWaveAnimations(float frontLvl, float rearLvl)
+    {
+        if (FrontWave1 == null || RearWave1 == null) return;
+
+        if (frontLvl < 0.012f)
+        {
+            FrontWave1.Opacity = 0.12;
+            FrontWave2.Opacity = 0.07;
+            FrontWave3.Opacity = 0.04;
+        }
+        else
+        {
+            FrontWave1.Opacity = Math.Clamp(frontLvl * 3.8, 0.20, 0.98);
+            FrontWave2.Opacity = Math.Clamp((frontLvl - 0.05) * 3.2, 0.07, 0.80);
+            FrontWave3.Opacity = Math.Clamp((frontLvl - 0.16) * 2.8, 0.04, 0.60);
+        }
+
+        if (rearLvl < 0.012f)
+        {
+            RearWave1.Opacity = 0.12;
+            RearWave2.Opacity = 0.07;
+            RearWave3.Opacity = 0.04;
+        }
+        else
+        {
+            RearWave1.Opacity = Math.Clamp(rearLvl * 3.8, 0.20, 0.98);
+            RearWave2.Opacity = Math.Clamp((rearLvl - 0.05) * 3.2, 0.07, 0.80);
+            RearWave3.Opacity = Math.Clamp((rearLvl - 0.16) * 2.8, 0.04, 0.60);
+        }
+
+        float maxLvl = MathF.Max(frontLvl, rearLvl);
+        ProjectionBeam.Opacity = 0.65 + Math.Clamp(maxLvl * 0.35, 0.0, 0.30);
     }
 
     private void MainWindow_KeyDown(object sender, KeyEventArgs e)

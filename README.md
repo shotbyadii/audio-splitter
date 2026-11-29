@@ -52,8 +52,10 @@ ChannelSplitter (5.1 Discrete or Stereo Ambient / Mirror + Auto Loudness)
 - **Unified Volume + Master OSD + Global Hotkeys:**
   - Single `0–200%` slider per speaker (`0–100%` adjusts Windows endpoint volume; `101–200%` adds clean digital boost).
   - Proportional **Master Volume (`0–150%`)** + Mute with a bottom-center **Windows-style OSD overlay** and global hotkeys (`Ctrl + Alt + PgUp / PgDn`, `Ctrl + Alt + End`).
-- **Per-Output Minimal EQ & Spatial Width:** Independent 110 Hz **Bass** (`±12 dB`), 6.5 kHz **Treble** (`±12 dB`), and Mid/Side **Spatial Width** (`0–200%`), completely bypassed when flat for bit-transparent Hi-Res FLAC playback.
-- **Named Presets & Persistent Tray Mode:** Dedicated **Load / Save As / Update / Delete** controls for complete tuning profiles, close (`X`) to minimize to the Windows System Tray, and an optional **Run at Windows Startup** toggle (disabled by default) in the tray menu.
+- **Per-Output Minimal EQ & Spatial Width (Rotary Dials):** Independent 110 Hz **Bass** (`±12 dB`), 6.5 kHz **Treble** (`±12 dB`), and Mid/Side **Spatial Width** (`0–200%`) controlled via drag/scroll **rotary dials** (double-click to reset), completely bypassed when flat for bit-transparent Hi-Res FLAC playback.
+- **Dual Visual Themes (`Slate` & `Amber Console`):** Switch live in the header between **Slate** (OLED `#09090B` rounded cards) and **Amber Console** (electroluminescent `#FFBF24` phosphor aesthetic with pixel typography, scanlines, themed Windows 11 titlebar, and mouse-reactive background pixel matrix).
+- **Live Room Stage & Segmented Meters:** Top-down projector-to-screen diagram with audio-reactive Front/Rear sound waves alongside 32-segment vertical LED meters.
+- **Aspect-Locked Scaling & Contextual Icon Presets:** Resizable `Viewbox` UI with `WM_SIZING` aspect lock, single-dropdown presets with contextual **New / Delete / Save / Revert** icon actions, close-to-tray persistence, and optional **Run at Windows Startup** in the tray menu.
 
 ---
 

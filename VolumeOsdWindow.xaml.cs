@@ -47,15 +47,19 @@ public partial class VolumeOsdWindow : Window
         {
             PercentText.Text = "MUTED";
             PercentText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F87171"));
-            SpeakerIcon.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F87171"));
+            SpeakerIcon.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
             LevelBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
         }
         else
         {
+            var successBrush = Application.Current.Resources["ThemeSuccessBrush"] as Brush ?? Brushes.LimeGreen;
+            var rearBrush = Application.Current.Resources["ThemeRearAccentBrush"] as Brush ?? Brushes.Cyan;
+            var fgBrush = Application.Current.Resources["ThemeFgBrush"] as Brush ?? Brushes.White;
+
             PercentText.Text = $"{masterPct}%";
-            PercentText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
-            SpeakerIcon.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(masterPct > 100 ? "#A78BFA" : "#38BDF8"));
-            LevelBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(masterPct > 100 ? "#A78BFA" : "#22C55E"));
+            PercentText.Foreground = fgBrush;
+            SpeakerIcon.Fill = masterPct > 100 ? rearBrush : successBrush;
+            LevelBar.Foreground = masterPct > 100 ? rearBrush : successBrush;
         }
 
         PositionBottomCenter();

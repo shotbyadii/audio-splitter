@@ -20,6 +20,12 @@ public enum HotkeyScheme
     Disabled
 }
 
+public enum AppTheme
+{
+    Slate,
+    ImaxAmber
+}
+
 public sealed class AudioPreset
 {
     public int FrontDelayMs { get; set; } = 0;
@@ -65,6 +71,7 @@ public sealed class RouterConfig
     public bool? RearMonoOverride { get; set; }
     public BufferProfile BufferProfile { get; set; } = BufferProfile.Balanced;
     public HotkeyScheme HotkeyScheme { get; set; } = HotkeyScheme.CtrlAltPageUpDown;
+    public AppTheme Theme { get; set; } = AppTheme.Slate;
     public string? ActivePresetName { get; set; }
     public Dictionary<string, AudioPreset> Presets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
