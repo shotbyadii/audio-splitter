@@ -261,30 +261,25 @@ public sealed class DelayedOutputBranch : IDisposable
             };
         }
 
-        _wasapiOut = new WasapiOut(_device, AudioClientShareMode.Shared, true, wasapiLatencyMs);
-        _wasapiOut.Init(new SampleToWaveProvider(pipeline));
-        _wasapiOut.Volume = 1.0f;
+        try
+        {
+            _wasapiOut = new WasapiOut(_device, AudioClientShareMode.Shared, true, wasapiLatencyMs);
+            _wasapiOut.Init(new SampleToWaveProvider(pipeline));
+            _wasapiOut.Volume = 1.0f;
+        }
+        catch (Exception ex)
+        {
+            string hint = ex.HResult == unchecked((int)0x8889000A)
+                ? " (Device in use / 0x8889000A: if routing to two Bluetooth speakers at once, your BT adapter may only support 1 active A2DP audio stream—try 1 BT + Laptop speakers or a USB BT dongle.)"
+                : string.Empty;
+            throw new InvalidOperationException($"Failed to open '{Name}': {ex.Message}{hint}", ex);
+        }
     }
 
     public static (bool IsMono, string Reason) DetectMonoCapability(MMDevice device)
     {
-        int hwChannels = device.AudioClient.MixFormat.Channels;
-        if (hwChannels <= 1)
-        {
-            return (true, $"Auto: {hwChannels}ch endpoint");
-        }
-
-        string name = device.FriendlyName;
-        if (name.Contains("Lumio", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Arc 5", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Projector", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("JBL Go", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("Mono", StringComparison.OrdinalIgnoreCase))
-        {
-            return (true, $"Auto: single-speaker ({hwChannels}ch link)");
-        }
-
-        return (false, $"Auto: {hwChannels}ch stereo");
+        var profile = DeviceClassifier.Classify(device);
+        return (profile.IsMono, profile.Reason);
     }
 
     public void Start() => _wasapiOut.Play();

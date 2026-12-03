@@ -90,10 +90,16 @@ public partial class MainWindow : Window
     private AudioRouterEngine? _engine;
     private HwndSource? _hwndSource;
     private float _smoothFrontLevel;
+    private float _smoothCenterLevel;
     private float _smoothRearLevel;
     private bool _suppressEvents;
+    private bool _isCalibrating;
     private bool _isExplicitExit;
     private bool _shownTrayHint;
+    private string? _renamingPresetName;
+    private long _lastVolHotkeyTicks;
+    private long _volHotkeyHoldStartTicks;
+    private int _lastVolHotkeyDirection;
     private readonly List<System.Windows.Shapes.Rectangle> _pixelPool = new();
 
     public MainWindow(bool startMinimized = false)
@@ -319,13 +325,15 @@ public partial class MainWindow : Window
             int id = wParam.ToInt32();
             if (id == HotkeyVolUpId)
             {
-                MasterVolSlider.Value = Math.Clamp(Math.Round(MasterVolSlider.Value) + 5, 0, 150);
+                int step = ComputeDynamicVolumeStep(+1);
+                MasterVolSlider.Value = Math.Clamp(Math.Round(MasterVolSlider.Value) + step, 0, 150);
                 _osdWindow.ShowVolume((int)Math.Round(MasterVolSlider.Value), _config.MasterMuted);
                 handled = true;
             }
             else if (id == HotkeyVolDownId)
             {
-                MasterVolSlider.Value = Math.Clamp(Math.Round(MasterVolSlider.Value) - 5, 0, 150);
+                int step = ComputeDynamicVolumeStep(-1);
+                MasterVolSlider.Value = Math.Clamp(Math.Round(MasterVolSlider.Value) - step, 0, 150);
                 _osdWindow.ShowVolume((int)Math.Round(MasterVolSlider.Value), _config.MasterMuted);
                 handled = true;
             }
@@ -337,6 +345,26 @@ public partial class MainWindow : Window
             }
         }
         return IntPtr.Zero;
+    }
+
+    private int ComputeDynamicVolumeStep(int direction)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double elapsedSinceLastMs = _lastVolHotkeyTicks == 0
+            ? 9999.0
+            : System.Diagnostics.Stopwatch.GetElapsedTime(_lastVolHotkeyTicks, now).TotalMilliseconds;
+
+        if (elapsedSinceLastMs > 350.0 || direction != _lastVolHotkeyDirection)
+        {
+            _volHotkeyHoldStartTicks = now;
+            _lastVolHotkeyTicks = now;
+            _lastVolHotkeyDirection = direction;
+            return 1;
+        }
+
+        _lastVolHotkeyTicks = now;
+        double holdSec = System.Diagnostics.Stopwatch.GetElapsedTime(_volHotkeyHoldStartTicks, now).TotalSeconds;
+        return (int)Math.Clamp(Math.Round(Math.Pow(2.0, holdSec * 2.2)), 1, 15);
     }
 
     private void RegisterGlobalHotkeys()
@@ -386,6 +414,12 @@ public partial class MainWindow : Window
             _config.FrontVolumePct = ReadDeviceVolumePct(front, 100);
         }
 
+        if (!_config.CenterVolumePct.HasValue)
+        {
+            var center = (CenterCombo.SelectedItem as DeviceEntry)?.Device;
+            _config.CenterVolumePct = ReadDeviceVolumePct(center, 100);
+        }
+
         if (!_config.RearVolumePct.HasValue)
         {
             var rear = (RearCombo.SelectedItem as DeviceEntry)?.Device;
@@ -411,24 +445,34 @@ public partial class MainWindow : Window
         bool prev = _suppressEvents;
         _suppressEvents = true;
 
+        SetupModeCombo.SelectedIndex = _config.SetupMode == SetupMode.SurroundTriple ? 1 : 0;
+        ApplySetupModeUi();
+
         FrontDelaySlider.Value = Math.Clamp(_config.FrontDelayMs, 0, 600);
+        CenterDelaySlider.Value = Math.Clamp(_config.CenterDelayMs, 0, 600);
         RearDelaySlider.Value = Math.Clamp(_config.RearDelayMs, 0, 600);
         FrontVolSlider.Value = Math.Clamp(_config.FrontVolumePct ?? 100, 0, 200);
+        CenterVolSlider.Value = Math.Clamp(_config.CenterVolumePct ?? 100, 0, 200);
         RearVolSlider.Value = Math.Clamp(_config.RearVolumePct ?? 100, 0, 200);
         MasterVolSlider.Value = Math.Clamp(_config.MasterVolumePct, 0, 150);
 
         FrontDelayValueText.Text = $"{(int)FrontDelaySlider.Value} ms";
+        CenterDelayValueText.Text = $"{(int)CenterDelaySlider.Value} ms";
         RearDelayValueText.Text = $"{(int)RearDelaySlider.Value} ms";
 
         FrontBassDial.Value = Math.Clamp(_config.FrontBassDb, -12, 12);
         FrontTrebleDial.Value = Math.Clamp(_config.FrontTrebleDb, -12, 12);
         FrontWidthDial.Value = Math.Clamp(_config.FrontWidthPct, 0, 200);
+        CenterBassDial.Value = Math.Clamp(_config.CenterBassDb, -12, 12);
+        CenterTrebleDial.Value = Math.Clamp(_config.CenterTrebleDb, -12, 12);
+        CenterWidthDial.Value = Math.Clamp(_config.CenterWidthPct, 0, 200);
         RearBassDial.Value = Math.Clamp(_config.RearBassDb, -12, 12);
         RearTrebleDial.Value = Math.Clamp(_config.RearTrebleDb, -12, 12);
         RearWidthDial.Value = Math.Clamp(_config.RearWidthPct, 0, 200);
+        CenterRoleCombo.SelectedIndex = _config.CenterRole == CenterChannelRole.FrontFill ? 1 : 0;
         UpdateDiagramChips();
 
-        UpdateVolumeLabels((int)FrontVolSlider.Value, (int)RearVolSlider.Value);
+        UpdateVolumeLabels((int)FrontVolSlider.Value, (int)CenterVolSlider.Value, (int)RearVolSlider.Value);
         UpdateMasterUi();
         UpdatePresetActionButtons();
 
@@ -470,14 +514,20 @@ public partial class MainWindow : Window
         var outputEntries = renderDevices
             .Select(d =>
             {
-                (bool isMono, _) = DelayedOutputBranch.DetectMonoCapability(d);
-                return new DeviceEntry(d, $"{d.FriendlyName} [{d.AudioClient.MixFormat.SampleRate}Hz/{d.AudioClient.MixFormat.Channels}ch -> {(isMono ? "MONO" : "STEREO")}]");
+                var profile = DeviceClassifier.Classify(d);
+                return new DeviceEntry(d, $"{d.FriendlyName} [{d.AudioClient.MixFormat.SampleRate}Hz/{d.AudioClient.MixFormat.Channels}ch · {profile.ShortTag}]");
             })
+            .ToList();
+
+        var micEntries = captureDevices
+            .Select(d => new DeviceEntry(d, $"{d.FriendlyName} [{d.AudioClient.MixFormat.SampleRate}Hz/{d.AudioClient.MixFormat.Channels}ch]"))
             .ToList();
 
         CaptureCombo.ItemsSource = sourceEntries;
         FrontCombo.ItemsSource = outputEntries;
+        CenterCombo.ItemsSource = outputEntries.ToList();
         RearCombo.ItemsSource = outputEntries.ToList();
+        MicCombo.ItemsSource = micEntries;
 
         CaptureCombo.SelectedItem = FindOrDefault(sourceEntries, _config.CaptureDeviceId,
             d => d.FriendlyName.StartsWith("CABLE Input", StringComparison.OrdinalIgnoreCase)
@@ -488,9 +538,24 @@ public partial class MainWindow : Window
             d => d.FriendlyName.Contains("Edifier", StringComparison.OrdinalIgnoreCase),
             d => d.FriendlyName.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase));
 
+        CenterCombo.SelectedItem = FindOrDefault(outputEntries, _config.CenterDeviceId,
+            d => DeviceClassifier.Classify(d).Type == SpeakerDeviceType.LaptopInternal,
+            d => d.FriendlyName.Contains("Realtek", StringComparison.OrdinalIgnoreCase));
+
         RearCombo.SelectedItem = FindOrDefault(outputEntries, _config.RearDeviceId,
             d => d.FriendlyName.Contains("Lumio", StringComparison.OrdinalIgnoreCase) || d.FriendlyName.Contains("Arc", StringComparison.OrdinalIgnoreCase),
-            d => d.FriendlyName.Contains("HDMI", StringComparison.OrdinalIgnoreCase) || d.FriendlyName.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || d.FriendlyName.Contains("Projector", StringComparison.OrdinalIgnoreCase));
+            d => d.FriendlyName.Contains("JBL", StringComparison.OrdinalIgnoreCase) || d.FriendlyName.Contains("HDMI", StringComparison.OrdinalIgnoreCase) || d.FriendlyName.Contains("Projector", StringComparison.OrdinalIgnoreCase));
+
+        string? defaultMicId = null;
+        try
+        {
+            defaultMicId = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications)?.ID;
+        }
+        catch { /* No default mic available */ }
+
+        MicCombo.SelectedItem = FindOrDefault(micEntries, _config.CalibrationMicDeviceId ?? defaultMicId,
+            d => d.ID == defaultMicId,
+            d => d.FriendlyName.Contains("Microphone", StringComparison.OrdinalIgnoreCase));
 
         UpdateDeviceBadgesAndWarnings();
         _suppressEvents = prev;
@@ -517,22 +582,71 @@ public partial class MainWindow : Window
     {
         var capture = (CaptureCombo.SelectedItem as DeviceEntry)?.Device;
         var front = (FrontCombo.SelectedItem as DeviceEntry)?.Device;
+        var center = (CenterCombo.SelectedItem as DeviceEntry)?.Device;
         var rear = (RearCombo.SelectedItem as DeviceEntry)?.Device;
+        bool isTriple = _config.SetupMode == SetupMode.SurroundTriple;
 
         if (front != null)
         {
-            (bool autoMono, string reason) = DelayedOutputBranch.DetectMonoCapability(front);
-            bool effectiveMono = _config.FrontMonoOverride ?? autoMono;
+            var profile = DeviceClassifier.Classify(front);
+            bool effectiveMono = _config.FrontMonoOverride ?? profile.IsMono;
             FrontLayoutButton.Content = effectiveMono ? "MONO" : "STEREO";
-            FrontAutoText.Text = _config.FrontMonoOverride.HasValue ? $"Manual override ({reason})" : reason;
+            FrontAutoText.Text = _config.FrontMonoOverride.HasValue
+                ? $"Manual override · {profile.BestUseCase}"
+                : $"{profile.Reason} · {profile.BestUseCase}";
+            FrontDeviceLabel.Text = $"FRONT · {profile.ShortTag}";
+            FrontCardTitle.Text = profile.Type switch
+            {
+                SpeakerDeviceType.LaptopInternal => "FRONT · LAPTOP",
+                SpeakerDeviceType.BluetoothStereo or SpeakerDeviceType.BluetoothMono => "FRONT · BT",
+                SpeakerDeviceType.ProjectorHdmi => "FRONT · HDMI",
+                _ => "FRONT CHANNEL"
+            };
+            if (FrontSpeakerR != null)
+            {
+                FrontSpeakerR.Visibility = effectiveMono ? Visibility.Collapsed : Visibility.Visible;
+            }
+        }
+
+        if (center != null)
+        {
+            var profile = DeviceClassifier.Classify(center);
+            bool effectiveMono = _config.CenterMonoOverride ?? profile.IsMono;
+            CenterLayoutButton.Content = effectiveMono ? "MONO" : "STEREO";
+            CenterAutoText.Text = _config.CenterMonoOverride.HasValue
+                ? $"Manual override · {profile.BestUseCase}"
+                : $"{profile.Reason} · {profile.BestUseCase}";
+            CenterDeviceLabel.Text = $"CENTER · {profile.ShortTag}";
+            CenterCardTitle.Text = profile.Type == SpeakerDeviceType.LaptopInternal
+                ? "CENTER · LAPTOP"
+                : $"CENTER · {profile.ShortTag}";
         }
 
         if (rear != null)
         {
-            (bool autoMono, string reason) = DelayedOutputBranch.DetectMonoCapability(rear);
-            bool effectiveMono = _config.RearMonoOverride ?? autoMono;
+            var profile = DeviceClassifier.Classify(rear);
+            bool effectiveMono = _config.RearMonoOverride ?? profile.IsMono;
             RearLayoutButton.Content = effectiveMono ? "MONO" : "STEREO";
-            RearAutoText.Text = _config.RearMonoOverride.HasValue ? $"Manual override ({reason})" : reason;
+            RearAutoText.Text = _config.RearMonoOverride.HasValue
+                ? $"Manual override · {profile.BestUseCase}"
+                : $"{profile.Reason} · {profile.BestUseCase}";
+            RearDeviceLabel.Text = $"REAR · {profile.ShortTag}";
+            RearCardTitle.Text = profile.Type switch
+            {
+                SpeakerDeviceType.ProjectorHdmi => "REAR · PROJECTOR",
+                SpeakerDeviceType.BluetoothStereo or SpeakerDeviceType.BluetoothMono => "REAR · BT SPEAKER",
+                SpeakerDeviceType.LaptopInternal => "REAR · LAPTOP",
+                _ => "REAR CHANNEL"
+            };
+
+            bool isProjector = profile.Type == SpeakerDeviceType.ProjectorHdmi;
+            if (ProjectorBox != null && RearSpeakerBox != null)
+            {
+                ProjectorBox.Visibility = isProjector ? Visibility.Visible : Visibility.Collapsed;
+                ProjectionBeam.Visibility = isProjector ? Visibility.Visible : Visibility.Collapsed;
+                ScreenWall.Visibility = isProjector ? Visibility.Visible : Visibility.Collapsed;
+                RearSpeakerBox.Visibility = isProjector ? Visibility.Collapsed : Visibility.Visible;
+            }
         }
 
         UpdateDiagramChips();
@@ -540,7 +654,7 @@ public partial class MainWindow : Window
         RefreshCaptureVolumeBadge(capture);
 
         var warnings = new List<string>();
-        if (capture != null && (capture.ID == front?.ID || capture.ID == rear?.ID))
+        if (capture != null && (capture.ID == front?.ID || capture.ID == rear?.ID || (isTriple && capture.ID == center?.ID)))
         {
             warnings.Add("Capture source matches an output device—this causes echo/feedback. Pick 'CABLE Input (VB-Audio Virtual Cable)' instead.");
         }
@@ -552,6 +666,11 @@ public partial class MainWindow : Window
         if (front != null && rear != null && front.ID == rear.ID)
         {
             warnings.Add("Front and Rear are pointing to the same device.");
+        }
+
+        if (isTriple && center != null && ((front != null && center.ID == front.ID) || (rear != null && center.ID == rear.ID)))
+        {
+            warnings.Add("Center shares a device with Front or Rear.");
         }
 
         if (warnings.Count > 0)
@@ -594,25 +713,35 @@ public partial class MainWindow : Window
         return (1.0f, unifiedPct / 100f);
     }
 
-    private void ApplyUnifiedChannelVolume(MMDevice? device, int unifiedPct, bool isFront)
+    private void ApplyUnifiedChannelVolume(MMDevice? device, int unifiedPct, CalibrationTarget target)
     {
         (float winScalar, float boost) = SplitUnifiedVolume(unifiedPct);
         SetDeviceEndpointVolume(device, winScalar);
 
         if (_engine != null)
         {
-            if (isFront) _engine.FrontGain = boost;
-            else _engine.RearGain = boost;
+            switch (target)
+            {
+                case CalibrationTarget.Front: _engine.FrontGain = boost; break;
+                case CalibrationTarget.Center: _engine.CenterGain = boost; break;
+                case CalibrationTarget.Rear: _engine.RearGain = boost; break;
+            }
         }
     }
 
-    private void UpdateVolumeLabels(int frontPct, int rearPct)
+    private void UpdateVolumeLabels(int frontPct, int centerPct, int rearPct)
     {
         (float fWin, float fBoost) = SplitUnifiedVolume(frontPct);
         FrontVolValueText.Text = $"{frontPct}%";
         FrontVolDetailText.Text = fBoost > 1.001f
             ? $"Win: 100%  |  Digital Boost: {fBoost:0.00}x"
             : $"Win: {(int)Math.Round(fWin * 100)}%";
+
+        (float cWin, float cBoost) = SplitUnifiedVolume(centerPct);
+        CenterVolValueText.Text = $"{centerPct}%";
+        CenterVolDetailText.Text = cBoost > 1.001f
+            ? $"Win: 100%  |  Boost: {cBoost:0.00}x"
+            : $"Win: {(int)Math.Round(cWin * 100)}%";
 
         (float rWin, float rBoost) = SplitUnifiedVolume(rearPct);
         RearVolValueText.Text = $"{rearPct}%";
@@ -646,13 +775,14 @@ public partial class MainWindow : Window
     {
         var capture = (CaptureCombo.SelectedItem as DeviceEntry)?.Device;
         var front = (FrontCombo.SelectedItem as DeviceEntry)?.Device;
+        var center = _config.SetupMode == SetupMode.SurroundTriple ? (CenterCombo.SelectedItem as DeviceEntry)?.Device : null;
         var rear = (RearCombo.SelectedItem as DeviceEntry)?.Device;
 
-        if (capture == null || front == null || rear == null)
+        if (capture == null || front == null || rear == null || (_config.SetupMode == SetupMode.SurroundTriple && center == null))
         {
             if (showErrorDialog)
             {
-                MessageBox.Show("Please select Capture, Front, and Rear audio devices.", "AudioSplitter", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Please select Capture, Front, Rear (and Center in 3-CH mode) audio devices.", "AudioSplitter", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             return;
         }
@@ -665,19 +795,24 @@ public partial class MainWindow : Window
         };
 
         int frontPct = (int)Math.Round(FrontVolSlider.Value);
+        int centerPct = (int)Math.Round(CenterVolSlider.Value);
         int rearPct = (int)Math.Round(RearVolSlider.Value);
         (float fWin, float fBoost) = SplitUnifiedVolume(frontPct);
+        (float cWin, float cBoost) = SplitUnifiedVolume(centerPct);
         (float rWin, float rBoost) = SplitUnifiedVolume(rearPct);
 
         try
         {
             SetDeviceEndpointVolume(front, fWin);
+            if (center != null) SetDeviceEndpointVolume(center, cWin);
             SetDeviceEndpointVolume(rear, rWin);
 
             _config.CaptureDeviceId = capture.ID;
             _config.FrontDeviceId = front.ID;
+            if (center != null) _config.CenterDeviceId = center.ID;
             _config.RearDeviceId = rear.ID;
             _config.FrontVolumePct = frontPct;
+            _config.CenterVolumePct = centerPct;
             _config.RearVolumePct = rearPct;
             _config.Save();
 
@@ -697,7 +832,12 @@ public partial class MainWindow : Window
                 _config.FrontMonoOverride,
                 _config.RearMonoOverride,
                 wasapiLatency,
-                targetJitter);
+                targetJitter,
+                center,
+                (int)CenterDelaySlider.Value,
+                cBoost,
+                _config.CenterMonoOverride,
+                _config.CenterRole);
 
             ApplyEqToEngine();
             _engine.Start();
@@ -708,7 +848,9 @@ public partial class MainWindow : Window
             StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFD147" : "#34D399"));
 
             string inRate = $"{_engine.CaptureSampleRate / 1000.0:0.#} kHz";
-            string outRates = $"{_engine.FrontDeviceSampleRate / 1000.0:0.#}k / {_engine.RearDeviceSampleRate / 1000.0:0.#}k";
+            string outRates = _engine.HasCenterBranch
+                ? $"{_engine.FrontDeviceSampleRate / 1000.0:0.#}k / {_engine.CenterDeviceSampleRate / 1000.0:0.#}k / {_engine.RearDeviceSampleRate / 1000.0:0.#}k"
+                : $"{_engine.FrontDeviceSampleRate / 1000.0:0.#}k / {_engine.RearDeviceSampleRate / 1000.0:0.#}k";
             FormatText.Text = $"{inRate} {_engine.CaptureBitsPerSample}-bit • {_engine.CaptureChannels}ch  |  Out: {outRates}";
 
             StartStopButton.Content = _config.Theme == AppTheme.ImaxAmber ? "STOP" : "Stop Routing";
@@ -716,10 +858,13 @@ public partial class MainWindow : Window
             StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFD147" : "#33EF4444"));
             StartStopButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#040300" : "#F87171"));
             TestPulseButton.IsEnabled = true;
+            AutoSyncButton.IsEnabled = true;
 
             CaptureCombo.IsEnabled = false;
             FrontCombo.IsEnabled = false;
+            CenterCombo.IsEnabled = false;
             RearCombo.IsEnabled = false;
+            SetupModeCombo.IsEnabled = false;
             BufferProfileCombo.IsEnabled = false;
 
             if (_trayToggleRoutingItem != null) _trayToggleRoutingItem.Text = "Stop Routing";
@@ -753,18 +898,24 @@ public partial class MainWindow : Window
         StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFBF24" : "#FAFAFA"));
         StartStopButton.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFBF24" : "#09090B"));
         TestPulseButton.IsEnabled = false;
+        AutoSyncButton.IsEnabled = false;
 
         FrontLevelBar.Value = 0;
+        CenterLevelBar.Value = 0;
         RearLevelBar.Value = 0;
         FrontBufferText.Text = "Buf: -- ms";
+        CenterBufferText.Text = "Buf: -- ms";
         RearBufferText.Text = "Buf: -- ms";
         _smoothFrontLevel = 0;
+        _smoothCenterLevel = 0;
         _smoothRearLevel = 0;
-        UpdateWaveAnimations(0, 0);
+        UpdateWaveAnimations(0, 0, 0);
 
         CaptureCombo.IsEnabled = true;
         FrontCombo.IsEnabled = true;
+        CenterCombo.IsEnabled = true;
         RearCombo.IsEnabled = true;
+        SetupModeCombo.IsEnabled = true;
         BufferProfileCombo.IsEnabled = true;
 
         if (_trayToggleRoutingItem != null) _trayToggleRoutingItem.Text = "Start Routing";
@@ -778,23 +929,171 @@ public partial class MainWindow : Window
         PopulateDevices();
     }
 
+    private void AutoAssignButton_Click(object sender, RoutedEventArgs e)
+    {
+        var renderDevices = (FrontCombo.ItemsSource as IEnumerable<DeviceEntry>)?.Select(x => x.Device).ToList();
+        if (renderDevices == null || renderDevices.Count == 0) return;
+
+        bool isTriple = _config.SetupMode == SetupMode.SurroundTriple;
+        var plan = DeviceClassifier.RecommendAssignments(renderDevices, includeCenter: isTriple, canProbeDualBt: _engine == null);
+
+        bool wasRunning = _engine != null;
+        if (wasRunning && (plan.Front?.ID != _config.FrontDeviceId
+            || plan.Rear?.ID != _config.RearDeviceId
+            || (isTriple && plan.Center?.ID != _config.CenterDeviceId)))
+        {
+            StopEngine();
+        }
+
+        bool prev = _suppressEvents;
+        _suppressEvents = true;
+
+        if (plan.Front != null)
+        {
+            FrontCombo.SelectedItem = (FrontCombo.ItemsSource as IEnumerable<DeviceEntry>)?.FirstOrDefault(x => x.Device.ID == plan.Front.ID);
+            var fp = DeviceClassifier.Classify(plan.Front);
+            _config.FrontDeviceId = plan.Front.ID;
+            _config.FrontMonoOverride = null;
+            _config.FrontVolumePct = fp.SuggestedVolumePct;
+            _config.FrontBassDb = fp.SuggestedBassDb;
+            _config.FrontTrebleDb = fp.SuggestedTrebleDb;
+            _config.FrontWidthPct = fp.SuggestedWidthPct;
+            FrontVolSlider.Value = fp.SuggestedVolumePct;
+            FrontBassDial.Value = fp.SuggestedBassDb;
+            FrontTrebleDial.Value = fp.SuggestedTrebleDb;
+            FrontWidthDial.Value = fp.SuggestedWidthPct;
+            ApplyUnifiedChannelVolume(plan.Front, fp.SuggestedVolumePct, CalibrationTarget.Front);
+        }
+
+        if (isTriple && plan.Center != null)
+        {
+            CenterCombo.SelectedItem = (CenterCombo.ItemsSource as IEnumerable<DeviceEntry>)?.FirstOrDefault(x => x.Device.ID == plan.Center.ID);
+            var cp = DeviceClassifier.Classify(plan.Center);
+            _config.CenterDeviceId = plan.Center.ID;
+            _config.CenterMonoOverride = null;
+            _config.CenterRole = CenterChannelRole.DialogueCenter;
+            CenterRoleCombo.SelectedIndex = 0;
+            _config.CenterVolumePct = cp.SuggestedVolumePct;
+            _config.CenterBassDb = cp.SuggestedBassDb;
+            _config.CenterTrebleDb = cp.SuggestedTrebleDb;
+            _config.CenterWidthPct = cp.SuggestedWidthPct;
+            CenterVolSlider.Value = cp.SuggestedVolumePct;
+            CenterBassDial.Value = cp.SuggestedBassDb;
+            CenterTrebleDial.Value = cp.SuggestedTrebleDb;
+            CenterWidthDial.Value = cp.SuggestedWidthPct;
+            ApplyUnifiedChannelVolume(plan.Center, cp.SuggestedVolumePct, CalibrationTarget.Center);
+        }
+
+        if (plan.Rear != null)
+        {
+            RearCombo.SelectedItem = (RearCombo.ItemsSource as IEnumerable<DeviceEntry>)?.FirstOrDefault(x => x.Device.ID == plan.Rear.ID);
+            var rp = DeviceClassifier.Classify(plan.Rear);
+            _config.RearDeviceId = plan.Rear.ID;
+            _config.RearMonoOverride = null;
+            _config.RearMode = RearChannelMode.AmbientSurround;
+            RearModeCombo.SelectedIndex = 0;
+            _config.RearLoudnessBoost = true;
+            RearLoudnessCheck.IsChecked = true;
+            _config.CinemaSurroundDsp = true;
+            CinemaDspCheck.IsChecked = true;
+            _config.RearVolumePct = rp.SuggestedVolumePct;
+            _config.RearBassDb = rp.SuggestedBassDb;
+            _config.RearTrebleDb = rp.SuggestedTrebleDb;
+            _config.RearWidthPct = rp.SuggestedWidthPct;
+            RearVolSlider.Value = rp.SuggestedVolumePct;
+            RearBassDial.Value = rp.SuggestedBassDb;
+            RearTrebleDial.Value = rp.SuggestedTrebleDb;
+            RearWidthDial.Value = rp.SuggestedWidthPct;
+            ApplyUnifiedChannelVolume(plan.Rear, rp.SuggestedVolumePct, CalibrationTarget.Rear);
+        }
+
+        UpdateVolumeLabels((int)FrontVolSlider.Value, (int)CenterVolSlider.Value, (int)RearVolSlider.Value);
+        _suppressEvents = prev;
+
+        UpdateDeviceBadgesAndWarnings();
+        ApplyEqToEngine();
+        _config.Save();
+        UpdatePresetActionButtons();
+        FormatText.Text = plan.Summary;
+
+        if (wasRunning && _engine == null)
+        {
+            StartEngine(showErrorDialog: true);
+        }
+    }
+
     private void DeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressEvents) return;
 
         var capture = (CaptureCombo.SelectedItem as DeviceEntry)?.Device;
         var front = (FrontCombo.SelectedItem as DeviceEntry)?.Device;
+        var center = (CenterCombo.SelectedItem as DeviceEntry)?.Device;
         var rear = (RearCombo.SelectedItem as DeviceEntry)?.Device;
 
         if (front != null && front.ID != _config.FrontDeviceId) _config.FrontMonoOverride = null;
+        if (center != null && center.ID != _config.CenterDeviceId) _config.CenterMonoOverride = null;
         if (rear != null && rear.ID != _config.RearDeviceId) _config.RearMonoOverride = null;
 
         _config.CaptureDeviceId = capture?.ID;
         _config.FrontDeviceId = front?.ID;
+        _config.CenterDeviceId = center?.ID;
         _config.RearDeviceId = rear?.ID;
         _config.Save();
 
         UpdateDeviceBadgesAndWarnings();
+    }
+
+    private void MicCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        var mic = (MicCombo.SelectedItem as DeviceEntry)?.Device;
+        _config.CalibrationMicDeviceId = mic?.ID;
+        _config.Save();
+    }
+
+    private void SetupModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        _config.SetupMode = SetupModeCombo.SelectedIndex == 1 ? SetupMode.SurroundTriple : SetupMode.ClassicDual;
+        ApplySetupModeUi();
+        UpdateDeviceBadgesAndWarnings();
+        _config.Save();
+        UpdatePresetActionButtons();
+    }
+
+    private void ApplySetupModeUi()
+    {
+        if (CenterCard == null || LayoutRootGrid == null) return;
+        bool isTriple = _config.SetupMode == SetupMode.SurroundTriple;
+        var vis = isTriple ? Visibility.Visible : Visibility.Collapsed;
+
+        CenterDeviceLabel.Visibility = vis;
+        CenterCombo.Visibility = vis;
+        CenterSpeakerBox.Visibility = vis;
+        CenterWave1.Visibility = vis;
+        CenterWave2.Visibility = vis;
+        DiagramCenterChip.Visibility = vis;
+        CenterCard.Visibility = vis;
+
+        CenterSpacerColumn.Width = isTriple ? new GridLength(10) : new GridLength(0);
+        CenterCardColumn.Width = isTriple ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        LayoutRootGrid.Width = isTriple ? 1180 : 940;
+        if (IsLoaded)
+        {
+            FitToScreenWorkArea();
+        }
+    }
+
+    private void CenterRoleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        _config.CenterRole = CenterRoleCombo.SelectedIndex == 1
+            ? CenterChannelRole.FrontFill
+            : CenterChannelRole.DialogueCenter;
+        if (_engine != null) _engine.CenterRole = _config.CenterRole;
+        _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void FrontDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -823,7 +1122,7 @@ public partial class MainWindow : Window
 
     private void AdjustFrontDelay_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int delta))
+        if (sender is System.Windows.Controls.Primitives.ButtonBase btn && int.TryParse(btn.Tag?.ToString(), out int delta))
         {
             FrontDelaySlider.Value = Math.Clamp(FrontDelaySlider.Value + delta, 0, 600);
         }
@@ -831,9 +1130,29 @@ public partial class MainWindow : Window
 
     private void AdjustRearDelay_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int delta))
+        if (sender is System.Windows.Controls.Primitives.ButtonBase btn && int.TryParse(btn.Tag?.ToString(), out int delta))
         {
             RearDelaySlider.Value = Math.Clamp(RearDelaySlider.Value + delta, 0, 600);
+        }
+    }
+
+    private void CenterDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressEvents) return;
+        int ms = (int)Math.Round(CenterDelaySlider.Value);
+        CenterDelayValueText.Text = $"{ms} ms";
+        if (_engine != null) _engine.CenterDelayMs = ms;
+        _config.CenterDelayMs = ms;
+        UpdateDiagramChips();
+        _config.Save();
+        UpdatePresetActionButtons();
+    }
+
+    private void AdjustCenterDelay_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.ButtonBase btn && int.TryParse(btn.Tag?.ToString(), out int delta))
+        {
+            CenterDelaySlider.Value = Math.Clamp(CenterDelaySlider.Value + delta, 0, 600);
         }
     }
 
@@ -842,9 +1161,21 @@ public partial class MainWindow : Window
         if (_suppressEvents) return;
         int pct = (int)Math.Round(FrontVolSlider.Value);
         var front = (FrontCombo.SelectedItem as DeviceEntry)?.Device;
-        ApplyUnifiedChannelVolume(front, pct, isFront: true);
-        UpdateVolumeLabels(pct, (int)Math.Round(RearVolSlider.Value));
+        ApplyUnifiedChannelVolume(front, pct, CalibrationTarget.Front);
+        UpdateVolumeLabels(pct, (int)Math.Round(CenterVolSlider.Value), (int)Math.Round(RearVolSlider.Value));
         _config.FrontVolumePct = pct;
+        _config.Save();
+        UpdatePresetActionButtons();
+    }
+
+    private void CenterVolSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressEvents) return;
+        int pct = (int)Math.Round(CenterVolSlider.Value);
+        var center = (CenterCombo.SelectedItem as DeviceEntry)?.Device;
+        ApplyUnifiedChannelVolume(center, pct, CalibrationTarget.Center);
+        UpdateVolumeLabels((int)Math.Round(FrontVolSlider.Value), pct, (int)Math.Round(RearVolSlider.Value));
+        _config.CenterVolumePct = pct;
         _config.Save();
         UpdatePresetActionButtons();
     }
@@ -854,8 +1185,8 @@ public partial class MainWindow : Window
         if (_suppressEvents) return;
         int pct = (int)Math.Round(RearVolSlider.Value);
         var rear = (RearCombo.SelectedItem as DeviceEntry)?.Device;
-        ApplyUnifiedChannelVolume(rear, pct, isFront: false);
-        UpdateVolumeLabels((int)Math.Round(FrontVolSlider.Value), pct);
+        ApplyUnifiedChannelVolume(rear, pct, CalibrationTarget.Rear);
+        UpdateVolumeLabels((int)Math.Round(FrontVolSlider.Value), (int)Math.Round(CenterVolSlider.Value), pct);
         _config.RearVolumePct = pct;
         _config.Save();
         UpdatePresetActionButtons();
@@ -946,20 +1277,31 @@ public partial class MainWindow : Window
         }
 
         return p.FrontDelayMs != (int)Math.Round(FrontDelaySlider.Value)
+            || (p.CaptureDeviceId != null && p.CaptureDeviceId != _config.CaptureDeviceId)
+            || (p.FrontDeviceId != null && p.FrontDeviceId != _config.FrontDeviceId)
+            || (_config.SetupMode == SetupMode.SurroundTriple && p.CenterDeviceId != null && p.CenterDeviceId != _config.CenterDeviceId)
+            || (p.RearDeviceId != null && p.RearDeviceId != _config.RearDeviceId)
+            || (_config.SetupMode == SetupMode.SurroundTriple && p.CenterDelayMs != (int)Math.Round(CenterDelaySlider.Value))
             || p.RearDelayMs != (int)Math.Round(RearDelaySlider.Value)
             || p.FrontVolumePct != (int)Math.Round(FrontVolSlider.Value)
+            || (_config.SetupMode == SetupMode.SurroundTriple && p.CenterVolumePct != (int)Math.Round(CenterVolSlider.Value))
             || p.RearVolumePct != (int)Math.Round(RearVolSlider.Value)
             || p.MasterVolumePct != (int)Math.Round(MasterVolSlider.Value)
             || MathF.Abs(p.FrontBassDb - (float)Math.Round(FrontBassDial.Value)) > 0.1f
             || MathF.Abs(p.FrontTrebleDb - (float)Math.Round(FrontTrebleDial.Value)) > 0.1f
             || p.FrontWidthPct != (int)Math.Round(FrontWidthDial.Value)
+            || (_config.SetupMode == SetupMode.SurroundTriple && MathF.Abs(p.CenterBassDb - (float)Math.Round(CenterBassDial.Value)) > 0.1f)
+            || (_config.SetupMode == SetupMode.SurroundTriple && MathF.Abs(p.CenterTrebleDb - (float)Math.Round(CenterTrebleDial.Value)) > 0.1f)
+            || (_config.SetupMode == SetupMode.SurroundTriple && p.CenterWidthPct != (int)Math.Round(CenterWidthDial.Value))
             || MathF.Abs(p.RearBassDb - (float)Math.Round(RearBassDial.Value)) > 0.1f
             || MathF.Abs(p.RearTrebleDb - (float)Math.Round(RearTrebleDial.Value)) > 0.1f
             || p.RearWidthPct != (int)Math.Round(RearWidthDial.Value)
             || p.RearMode != _config.RearMode
+            || (_config.SetupMode == SetupMode.SurroundTriple && p.CenterRole != _config.CenterRole)
             || p.RearLoudnessBoost != (RearLoudnessCheck.IsChecked == true)
             || p.CinemaSurroundDsp != (CinemaDspCheck.IsChecked == true)
             || p.FrontMonoOverride != _config.FrontMonoOverride
+            || (_config.SetupMode == SetupMode.SurroundTriple && p.CenterMonoOverride != _config.CenterMonoOverride)
             || p.RearMonoOverride != _config.RearMonoOverride
             || p.BufferProfile != _config.BufferProfile;
     }
@@ -989,14 +1331,33 @@ public partial class MainWindow : Window
 
     private void NewPresetBtn_Click(object sender, RoutedEventArgs e)
     {
+        _renamingPresetName = null;
         PresetNameBox.Text = string.Empty;
         PresetMainBar.Visibility = Visibility.Collapsed;
         PresetNewBar.Visibility = Visibility.Visible;
         PresetNameBox.Focus();
     }
 
+    private void PresetNameClickZone_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (PresetCombo.SelectedItem is not string currentName || string.IsNullOrWhiteSpace(currentName))
+        {
+            NewPresetBtn_Click(sender, new RoutedEventArgs());
+            return;
+        }
+
+        _renamingPresetName = currentName;
+        PresetNameBox.Text = currentName;
+        PresetMainBar.Visibility = Visibility.Collapsed;
+        PresetNewBar.Visibility = Visibility.Visible;
+        PresetNameBox.Focus();
+        PresetNameBox.SelectAll();
+        e.Handled = true;
+    }
+
     private void CancelNewPresetBtn_Click(object sender, RoutedEventArgs e)
     {
+        _renamingPresetName = null;
         PresetNewBar.Visibility = Visibility.Collapsed;
         PresetMainBar.Visibility = Visibility.Visible;
     }
@@ -1025,6 +1386,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!string.IsNullOrEmpty(_renamingPresetName)
+            && !string.Equals(_renamingPresetName, name, StringComparison.OrdinalIgnoreCase))
+        {
+            _config.Presets.Remove(_renamingPresetName);
+        }
+        _renamingPresetName = null;
+
         SavePresetByName(name);
         PresetNewBar.Visibility = Visibility.Collapsed;
         PresetMainBar.Visibility = Visibility.Visible;
@@ -1049,21 +1417,54 @@ public partial class MainWindow : Window
 
     private void ApplyPreset(string name, AudioPreset preset)
     {
+        if (!string.IsNullOrEmpty(preset.CaptureDeviceId))
+        {
+            SelectComboByDeviceId(CaptureCombo, preset.CaptureDeviceId);
+            _config.CaptureDeviceId = preset.CaptureDeviceId;
+        }
+        if (!string.IsNullOrEmpty(preset.FrontDeviceId))
+        {
+            SelectComboByDeviceId(FrontCombo, preset.FrontDeviceId);
+            _config.FrontDeviceId = preset.FrontDeviceId;
+        }
+        if (!string.IsNullOrEmpty(preset.CenterDeviceId))
+        {
+            SelectComboByDeviceId(CenterCombo, preset.CenterDeviceId);
+            _config.CenterDeviceId = preset.CenterDeviceId;
+        }
+        if (!string.IsNullOrEmpty(preset.RearDeviceId))
+        {
+            SelectComboByDeviceId(RearCombo, preset.RearDeviceId);
+            _config.RearDeviceId = preset.RearDeviceId;
+        }
+        if (!string.IsNullOrEmpty(preset.CalibrationMicDeviceId))
+        {
+            SelectComboByDeviceId(MicCombo, preset.CalibrationMicDeviceId);
+            _config.CalibrationMicDeviceId = preset.CalibrationMicDeviceId;
+        }
+
         _config.FrontDelayMs = preset.FrontDelayMs;
+        _config.CenterDelayMs = preset.CenterDelayMs;
         _config.RearDelayMs = preset.RearDelayMs;
         _config.FrontVolumePct = preset.FrontVolumePct;
+        _config.CenterVolumePct = preset.CenterVolumePct;
         _config.RearVolumePct = preset.RearVolumePct;
         _config.MasterVolumePct = preset.MasterVolumePct;
         _config.FrontBassDb = preset.FrontBassDb;
         _config.FrontTrebleDb = preset.FrontTrebleDb;
         _config.FrontWidthPct = preset.FrontWidthPct;
+        _config.CenterBassDb = preset.CenterBassDb;
+        _config.CenterTrebleDb = preset.CenterTrebleDb;
+        _config.CenterWidthPct = preset.CenterWidthPct;
         _config.RearBassDb = preset.RearBassDb;
         _config.RearTrebleDb = preset.RearTrebleDb;
         _config.RearWidthPct = preset.RearWidthPct;
         _config.RearMode = preset.RearMode;
+        _config.CenterRole = preset.CenterRole;
         _config.RearLoudnessBoost = preset.RearLoudnessBoost;
         _config.CinemaSurroundDsp = preset.CinemaSurroundDsp;
         _config.FrontMonoOverride = preset.FrontMonoOverride;
+        _config.CenterMonoOverride = preset.CenterMonoOverride;
         _config.RearMonoOverride = preset.RearMonoOverride;
         _config.BufferProfile = preset.BufferProfile;
         _config.ActivePresetName = name;
@@ -1072,19 +1473,27 @@ public partial class MainWindow : Window
         LoadConfigIntoUi();
 
         var front = (FrontCombo.SelectedItem as DeviceEntry)?.Device;
+        var center = (CenterCombo.SelectedItem as DeviceEntry)?.Device;
         var rear = (RearCombo.SelectedItem as DeviceEntry)?.Device;
-        ApplyUnifiedChannelVolume(front, preset.FrontVolumePct, isFront: true);
-        ApplyUnifiedChannelVolume(rear, preset.RearVolumePct, isFront: false);
+        ApplyUnifiedChannelVolume(front, preset.FrontVolumePct, CalibrationTarget.Front);
+        if (_config.SetupMode == SetupMode.SurroundTriple)
+        {
+            ApplyUnifiedChannelVolume(center, preset.CenterVolumePct, CalibrationTarget.Center);
+        }
+        ApplyUnifiedChannelVolume(rear, preset.RearVolumePct, CalibrationTarget.Rear);
 
         if (_engine != null)
         {
             _engine.FrontDelayMs = preset.FrontDelayMs;
+            _engine.CenterDelayMs = preset.CenterDelayMs;
             _engine.RearDelayMs = preset.RearDelayMs;
             _engine.MasterGain = preset.MasterVolumePct / 100f;
             _engine.RearMode = preset.RearMode;
+            _engine.CenterRole = preset.CenterRole;
             _engine.RearLoudnessBoost = preset.RearLoudnessBoost;
             _engine.CinemaSurroundDsp = preset.CinemaSurroundDsp;
             if (preset.FrontMonoOverride.HasValue) _engine.FrontIsMono = preset.FrontMonoOverride.Value;
+            if (preset.CenterMonoOverride.HasValue) _engine.CenterIsMono = preset.CenterMonoOverride.Value;
             if (preset.RearMonoOverride.HasValue) _engine.RearIsMono = preset.RearMonoOverride.Value;
             ApplyEqToEngine();
         }
@@ -1094,25 +1503,47 @@ public partial class MainWindow : Window
         UpdatePresetActionButtons();
     }
 
+    private static void SelectComboByDeviceId(ComboBox combo, string deviceId)
+    {
+        if (combo.ItemsSource is IEnumerable<DeviceEntry> entries)
+        {
+            var match = entries.FirstOrDefault(e => e.Device.ID == deviceId);
+            if (match != null) combo.SelectedItem = match;
+        }
+    }
+
     private void SavePresetByName(string name)
     {
         var preset = new AudioPreset
         {
+            SetupMode = _config.SetupMode,
+            CaptureDeviceId = (CaptureCombo.SelectedItem as DeviceEntry)?.Device.ID,
+            FrontDeviceId = (FrontCombo.SelectedItem as DeviceEntry)?.Device.ID,
+            CenterDeviceId = (CenterCombo.SelectedItem as DeviceEntry)?.Device.ID,
+            RearDeviceId = (RearCombo.SelectedItem as DeviceEntry)?.Device.ID,
+            CalibrationMicDeviceId = (MicCombo.SelectedItem as DeviceEntry)?.Device.ID,
             FrontDelayMs = (int)Math.Round(FrontDelaySlider.Value),
+            CenterDelayMs = (int)Math.Round(CenterDelaySlider.Value),
             RearDelayMs = (int)Math.Round(RearDelaySlider.Value),
             FrontVolumePct = (int)Math.Round(FrontVolSlider.Value),
+            CenterVolumePct = (int)Math.Round(CenterVolSlider.Value),
             RearVolumePct = (int)Math.Round(RearVolSlider.Value),
             MasterVolumePct = (int)Math.Round(MasterVolSlider.Value),
             FrontBassDb = (float)Math.Round(FrontBassDial.Value),
             FrontTrebleDb = (float)Math.Round(FrontTrebleDial.Value),
             FrontWidthPct = (int)Math.Round(FrontWidthDial.Value),
+            CenterBassDb = (float)Math.Round(CenterBassDial.Value),
+            CenterTrebleDb = (float)Math.Round(CenterTrebleDial.Value),
+            CenterWidthPct = (int)Math.Round(CenterWidthDial.Value),
             RearBassDb = (float)Math.Round(RearBassDial.Value),
             RearTrebleDb = (float)Math.Round(RearTrebleDial.Value),
             RearWidthPct = (int)Math.Round(RearWidthDial.Value),
             RearMode = _config.RearMode,
+            CenterRole = _config.CenterRole,
             RearLoudnessBoost = RearLoudnessCheck.IsChecked == true,
             CinemaSurroundDsp = CinemaDspCheck.IsChecked == true,
             FrontMonoOverride = _config.FrontMonoOverride,
+            CenterMonoOverride = _config.CenterMonoOverride,
             RearMonoOverride = _config.RearMonoOverride,
             BufferProfile = _config.BufferProfile
         };
@@ -1182,13 +1613,58 @@ public partial class MainWindow : Window
         UpdatePresetActionButtons();
     }
 
+    private void CenterEqDial_ValueChanged(object? sender, double e)
+    {
+        if (_suppressEvents) return;
+        _config.CenterBassDb = (float)Math.Round(CenterBassDial.Value);
+        _config.CenterTrebleDb = (float)Math.Round(CenterTrebleDial.Value);
+        _config.CenterWidthPct = (int)Math.Round(CenterWidthDial.Value);
+        ApplyEqToEngine();
+        _config.Save();
+        UpdatePresetActionButtons();
+    }
+
+    private void ResetCenterEq_Click(object sender, RoutedEventArgs e)
+    {
+        bool prev = _suppressEvents;
+        _suppressEvents = true;
+        CenterBassDial.Value = 0;
+        CenterTrebleDial.Value = 0;
+        CenterWidthDial.Value = 100;
+        _suppressEvents = prev;
+
+        _config.CenterBassDb = 0;
+        _config.CenterTrebleDb = 0;
+        _config.CenterWidthPct = 100;
+        ApplyEqToEngine();
+        _config.Save();
+        UpdatePresetActionButtons();
+    }
+
     private void UpdateDiagramChips()
     {
         if (DiagramFrontChip == null || DiagramRearChip == null) return;
+        int frontMs = (int)Math.Round(FrontDelaySlider.Value);
+        int centerMs = (int)Math.Round(CenterDelaySlider.Value);
+        int rearMs = (int)Math.Round(RearDelaySlider.Value);
+
         string frontMode = FrontLayoutButton?.Content?.ToString() ?? "STEREO";
+        string centerMode = CenterLayoutButton?.Content?.ToString() ?? "STEREO";
         string rearMode = RearLayoutButton?.Content?.ToString() ?? "MONO";
-        DiagramFrontChip.Text = $"FRONT · {frontMode} · {(int)Math.Round(FrontDelaySlider.Value)}ms";
-        DiagramRearChip.Text = $"REAR · {rearMode} · {(int)Math.Round(RearDelaySlider.Value)}ms";
+        DiagramFrontChip.Text = $"FRONT · {frontMode} · {frontMs}ms";
+        if (DiagramCenterChip != null)
+        {
+            DiagramCenterChip.Text = $"  |  CENTER · {centerMode} · {centerMs}ms";
+        }
+        DiagramRearChip.Text = $"REAR · {rearMode} · {rearMs}ms";
+
+        // Visually reflect delay compensation as proximity to listener (higher delay = closer/faster speaker)
+        if (RearShiftTransform != null)
+            RearShiftTransform.X = Math.Clamp(rearMs / 300.0 * 32.0, 0.0, 32.0);
+        if (FrontShiftTransform != null)
+            FrontShiftTransform.X = -Math.Clamp(frontMs / 300.0 * 32.0, 0.0, 32.0);
+        if (CenterShiftTransform != null)
+            CenterShiftTransform.X = -Math.Clamp(centerMs / 300.0 * 18.0, 0.0, 18.0);
     }
 
     private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1204,15 +1680,20 @@ public partial class MainWindow : Window
     {
         bool imax = theme == AppTheme.ImaxAmber;
         var frontColor = (Color)ColorConverter.ConvertFromString(imax ? "#FFBF24" : "#3B82F6");
+        var centerColor = (Color)ColorConverter.ConvertFromString(imax ? "#FFD147" : "#10B981");
         var rearColor = (Color)ColorConverter.ConvertFromString(imax ? "#F59E0B" : "#06B6D4");
         var offColor = (Color)ColorConverter.ConvertFromString(imax ? "#171100" : "#1C1C22");
 
         var frontBrush = new SolidColorBrush(frontColor);
+        var centerBrush = new SolidColorBrush(centerColor);
         var rearBrush = new SolidColorBrush(rearColor);
 
         FrontBassDial.AccentBrush = frontBrush;
         FrontTrebleDial.AccentBrush = frontBrush;
         FrontWidthDial.AccentBrush = frontBrush;
+        CenterBassDial.AccentBrush = centerBrush;
+        CenterTrebleDial.AccentBrush = centerBrush;
+        CenterWidthDial.AccentBrush = centerBrush;
         RearBassDial.AccentBrush = rearBrush;
         RearTrebleDial.AccentBrush = rearBrush;
         RearWidthDial.AccentBrush = rearBrush;
@@ -1220,6 +1701,9 @@ public partial class MainWindow : Window
         FrontLevelBar.PrimaryColor = frontColor;
         FrontLevelBar.OffColor = offColor;
         FrontLevelBar.SetSegmentRadius(imax ? 0.0 : 1.5);
+        CenterLevelBar.PrimaryColor = centerColor;
+        CenterLevelBar.OffColor = offColor;
+        CenterLevelBar.SetSegmentRadius(imax ? 0.0 : 1.5);
         RearLevelBar.PrimaryColor = rearColor;
         RearLevelBar.OffColor = offColor;
         RearLevelBar.SetSegmentRadius(imax ? 0.0 : 1.5);
@@ -1227,6 +1711,9 @@ public partial class MainWindow : Window
         FrontBassDial.SetImaxMode(imax);
         FrontTrebleDial.SetImaxMode(imax);
         FrontWidthDial.SetImaxMode(imax);
+        CenterBassDial.SetImaxMode(imax);
+        CenterTrebleDial.SetImaxMode(imax);
+        CenterWidthDial.SetImaxMode(imax);
         RearBassDial.SetImaxMode(imax);
         RearTrebleDial.SetImaxMode(imax);
         RearWidthDial.SetImaxMode(imax);
@@ -1241,6 +1728,12 @@ public partial class MainWindow : Window
         ScreenWall.CornerRadius = new CornerRadius(imax ? 0 : 2);
         ProjectorBox.CornerRadius = new CornerRadius(imax ? 0 : 6);
         ProjectorLens.CornerRadius = new CornerRadius(imax ? 0 : 5.5);
+        RearSpeakerBox.CornerRadius = new CornerRadius(imax ? 0 : 5);
+        RearSpeakerDriver.CornerRadius = new CornerRadius(imax ? 0 : 5.5);
+        RearSpeakerPort.CornerRadius = new CornerRadius(imax ? 0 : 1.5);
+        CenterSpeakerBox.CornerRadius = new CornerRadius(imax ? 0 : 4);
+        CenterLaptopScreen.CornerRadius = new CornerRadius(imax ? 0 : 1);
+        CenterLaptopBase.CornerRadius = new CornerRadius(imax ? 0 : 1);
         ListenerOuter.CornerRadius = new CornerRadius(imax ? 0 : 8);
         ListenerInner.CornerRadius = new CornerRadius(imax ? 0 : 3);
         FrontSpeakerL.CornerRadius = new CornerRadius(imax ? 0 : 3);
@@ -1252,7 +1745,7 @@ public partial class MainWindow : Window
 
         var cap = imax ? PenLineCap.Flat : PenLineCap.Round;
         var dash = imax ? new DoubleCollection { 2.0, 1.5 } : null;
-        foreach (var wave in new[] { RearWave1, RearWave2, RearWave3, FrontWave1, FrontWave2, FrontWave3 })
+        foreach (var wave in new[] { RearWave1, RearWave2, RearWave3, CenterWave1, CenterWave2, FrontWave1, FrontWave2, FrontWave3 })
         {
             wave.StrokeStartLineCap = cap;
             wave.StrokeEndLineCap = cap;
@@ -1369,12 +1862,13 @@ public partial class MainWindow : Window
 
     private void FitToScreenWorkArea()
     {
-        RootPanel.Measure(new Size(940, double.PositiveInfinity));
+        double layoutW = _config.SetupMode == SetupMode.SurroundTriple ? 1180.0 : 940.0;
+        RootPanel.Measure(new Size(layoutW, double.PositiveInfinity));
         double contentH = Math.Max(580.0, RootPanel.DesiredSize.Height);
         // Account for non-client window titlebar + border so Viewbox has zero vertical letterboxing gap
         double chromeH = SystemParameters.WindowCaptionHeight + SystemParameters.ResizeFrameHorizontalBorderHeight * 2 + 10;
         double baseWindowH = contentH + chromeH;
-        _designAspectRatio = 940.0 / baseWindowH;
+        _designAspectRatio = layoutW / baseWindowH;
 
         var workArea = SystemParameters.WorkArea;
         double maxW = workArea.Width - 20;
@@ -1401,6 +1895,9 @@ public partial class MainWindow : Window
         _engine.FrontBassDb = _config.FrontBassDb;
         _engine.FrontTrebleDb = _config.FrontTrebleDb;
         _engine.FrontWidth = _config.FrontWidthPct / 100f;
+        _engine.CenterBassDb = _config.CenterBassDb;
+        _engine.CenterTrebleDb = _config.CenterTrebleDb;
+        _engine.CenterWidth = _config.CenterWidthPct / 100f;
         _engine.RearBassDb = _config.RearBassDb;
         _engine.RearTrebleDb = _config.RearTrebleDb;
         _engine.RearWidth = _config.RearWidthPct / 100f;
@@ -1488,6 +1985,75 @@ public partial class MainWindow : Window
         UpdateDeviceBadgesAndWarnings();
     }
 
+    private void CenterLayoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool currentMono = _engine?.CenterIsMono ?? (CenterLayoutButton.Content?.ToString() == "MONO");
+        bool nextMono = !currentMono;
+        _config.CenterMonoOverride = nextMono;
+        if (_engine != null) _engine.CenterIsMono = nextMono;
+        _config.Save();
+        UpdateDeviceBadgesAndWarnings();
+    }
+
+    private async void AutoSyncButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_engine == null || _isCalibrating) return;
+
+        var mic = (MicCombo.SelectedItem as DeviceEntry)?.Device;
+        if (mic == null)
+        {
+            MessageBox.Show("Please select a microphone in 'SYNC MIC' to run Auto-Sync calibration.", "AudioSplitter", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _isCalibrating = true;
+        AutoSyncButton.IsEnabled = false;
+        TestPulseButton.IsEnabled = false;
+        string prevFormat = FormatText.Text;
+
+        try
+        {
+            var progress = new Progress<string>(msg => FormatText.Text = msg);
+            var result = await MicSyncCalibrator.RunAsync(_engine, mic, progress);
+
+            if (!result.Success)
+            {
+                FormatText.Text = prevFormat;
+                MessageBox.Show(result.Summary, "Auto-Sync Calibration", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            foreach (var m in result.Measurements)
+            {
+                switch (m.Target)
+                {
+                    case CalibrationTarget.Front:
+                        FrontDelaySlider.Value = m.AssignedDelayMs;
+                        break;
+                    case CalibrationTarget.Center:
+                        CenterDelaySlider.Value = m.AssignedDelayMs;
+                        break;
+                    case CalibrationTarget.Rear:
+                        RearDelaySlider.Value = m.AssignedDelayMs;
+                        break;
+                }
+            }
+
+            FormatText.Text = result.Summary;
+        }
+        catch (Exception ex)
+        {
+            FormatText.Text = prevFormat;
+            MessageBox.Show($"Auto-Sync failed:\n{ex.Message}", "Auto-Sync Calibration", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _isCalibrating = false;
+            AutoSyncButton.IsEnabled = _engine != null;
+            TestPulseButton.IsEnabled = _engine != null;
+        }
+    }
+
     private void RearLayoutButton_Click(object sender, RoutedEventArgs e)
     {
         bool currentMono = _engine?.RearIsMono ?? (RearLayoutButton.Content?.ToString() == "MONO");
@@ -1505,6 +2071,7 @@ public partial class MainWindow : Window
         _config.RearMode = mode;
         if (_engine != null) _engine.RearMode = mode;
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void BufferProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1517,6 +2084,7 @@ public partial class MainWindow : Window
             _ => BufferProfile.Balanced
         };
         _config.Save();
+        UpdatePresetActionButtons();
     }
 
     private void TestPulseButton_Click(object sender, RoutedEventArgs e) => _engine?.TriggerSyncPulse();
@@ -1532,10 +2100,22 @@ public partial class MainWindow : Window
 
         _smoothFrontLevel = _smoothFrontLevel * 0.50f + _engine.FrontLevel * 0.50f;
         _smoothRearLevel = _smoothRearLevel * 0.50f + _engine.RearLevel * 0.50f;
-        UpdateWaveAnimations(_smoothFrontLevel, _smoothRearLevel);
+
+        if (_engine.HasCenterBranch)
+        {
+            CenterLevelBar.Value = _engine.CenterLevel;
+            CenterBufferText.Text = $"Buf: {_engine.CenterBufferMs:0} ms";
+            _smoothCenterLevel = _smoothCenterLevel * 0.50f + _engine.CenterLevel * 0.50f;
+        }
+        else
+        {
+            _smoothCenterLevel = 0f;
+        }
+
+        UpdateWaveAnimations(_smoothFrontLevel, _smoothCenterLevel, _smoothRearLevel);
     }
 
-    private void UpdateWaveAnimations(float frontLvl, float rearLvl)
+    private void UpdateWaveAnimations(float frontLvl, float centerLvl, float rearLvl)
     {
         if (FrontWave1 == null || RearWave1 == null) return;
 
@@ -1552,6 +2132,20 @@ public partial class MainWindow : Window
             FrontWave3.Opacity = Math.Clamp((frontLvl - 0.16) * 2.8, 0.04, 0.60);
         }
 
+        if (CenterWave1 != null && CenterWave2 != null)
+        {
+            if (centerLvl < 0.012f)
+            {
+                CenterWave1.Opacity = 0.12;
+                CenterWave2.Opacity = 0.07;
+            }
+            else
+            {
+                CenterWave1.Opacity = Math.Clamp(centerLvl * 3.8, 0.20, 0.98);
+                CenterWave2.Opacity = Math.Clamp((centerLvl - 0.05) * 3.2, 0.07, 0.80);
+            }
+        }
+
         if (rearLvl < 0.012f)
         {
             RearWave1.Opacity = 0.12;
@@ -1565,7 +2159,7 @@ public partial class MainWindow : Window
             RearWave3.Opacity = Math.Clamp((rearLvl - 0.16) * 2.8, 0.04, 0.60);
         }
 
-        float maxLvl = MathF.Max(frontLvl, rearLvl);
+        float maxLvl = MathF.Max(frontLvl, MathF.Max(centerLvl, rearLvl));
         ProjectionBeam.Opacity = 0.65 + Math.Clamp(maxLvl * 0.35, 0.0, 0.30);
     }
 

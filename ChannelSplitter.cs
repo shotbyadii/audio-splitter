@@ -102,9 +102,14 @@ public sealed class ChannelSplitter
         bool rearIsMono,
         bool rearLoudnessBoost,
         float rearSpatialScale = 1.0f,
-        bool cinemaSurroundDsp = true)
+        bool cinemaSurroundDsp = true,
+        float[]? centerOut = null,
+        float centerGain = 1.0f,
+        bool centerIsMono = false,
+        CenterChannelRole centerRole = CenterChannelRole.DialogueCenter)
     {
         int frames = inputSampleCount / inputChannels;
+        bool hasCenter = centerOut != null;
 
         if (inputChannels >= 6)
         {
@@ -129,7 +134,21 @@ public sealed class ChannelSplitter
                 }
 
                 float centerPlusSub = 0.707f * fc + 0.35f * lfe;
-                WriteStereoOrMono(frontOut, dst, (fl + centerPlusSub) * frontGain, (fr + centerPlusSub) * frontGain, frontIsMono);
+                if (hasCenter && centerRole == CenterChannelRole.DialogueCenter)
+                {
+                    float frontCenterBlend = 0.15f * fc + 0.35f * lfe;
+                    WriteStereoOrMono(frontOut, dst, (fl + frontCenterBlend) * frontGain, (fr + frontCenterBlend) * frontGain, frontIsMono);
+                    float cVal = (fc + 0.25f * lfe) * centerGain;
+                    WriteStereoOrMono(centerOut!, dst, cVal, cVal, centerIsMono);
+                }
+                else
+                {
+                    WriteStereoOrMono(frontOut, dst, (fl + centerPlusSub) * frontGain, (fr + centerPlusSub) * frontGain, frontIsMono);
+                    if (hasCenter)
+                    {
+                        WriteStereoOrMono(centerOut!, dst, (fl + centerPlusSub) * centerGain, (fr + centerPlusSub) * centerGain, centerIsMono);
+                    }
+                }
 
                 bool hasDiscreteRear = MathF.Abs(bl) > 1e-5f || MathF.Abs(br) > 1e-5f;
                 if (hasDiscreteRear)
@@ -166,6 +185,19 @@ public sealed class ChannelSplitter
 
                 WriteStereoOrMono(frontOut, i, l * frontGain, r * frontGain, frontIsMono);
 
+                if (hasCenter)
+                {
+                    if (centerRole == CenterChannelRole.DialogueCenter)
+                    {
+                        float mid = (l + r) * 0.5f * centerGain;
+                        WriteStereoOrMono(centerOut!, i, mid, mid, centerIsMono);
+                    }
+                    else
+                    {
+                        WriteStereoOrMono(centerOut!, i, l * centerGain, r * centerGain, centerIsMono);
+                    }
+                }
+
                 if (rearMode == RearChannelMode.StereoMirror)
                 {
                     WriteRearOutput(rearOut, i, l, r, rearGain, rearIsMono, rearLoudnessBoost);
@@ -186,6 +218,13 @@ public sealed class ChannelSplitter
                 float fVal = SoftLimit(mono * frontGain);
                 frontOut[dst] = fVal;
                 frontOut[dst + 1] = fVal;
+
+                if (hasCenter)
+                {
+                    float cVal = SoftLimit(mono * centerGain);
+                    centerOut![dst] = cVal;
+                    centerOut[dst + 1] = cVal;
+                }
 
                 if (rearMode == RearChannelMode.StereoMirror)
                 {

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,6 +12,10 @@ public partial class App : Application
 {
     private const string MutexName = @"Local\AudioSplitter_SingleInstance_Mutex";
     private const string ShowEventName = @"Local\AudioSplitter_ShowWindow_Event";
+    private const int AsfwAny = -1;
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int dwProcessId);
 
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showEvent;
@@ -29,7 +34,8 @@ public partial class App : Application
 
         if (!isNewInstance)
         {
-            // Signal the running background tray instance to pop open its window
+            // Grant foreground permission to the running tray instance, then pop open its window
+            AllowSetForegroundWindow(AsfwAny);
             _showEvent.Set();
             Shutdown();
             return;
@@ -42,6 +48,9 @@ public partial class App : Application
         if (!startMinimized)
         {
             mainWindow.Show();
+            mainWindow.Topmost = true;
+            mainWindow.Activate();
+            mainWindow.Topmost = false;
         }
 
         // Listen for future launches trying to bring up the window
