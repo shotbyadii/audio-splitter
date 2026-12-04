@@ -35,7 +35,9 @@ public enum SetupMode
 public enum CenterChannelRole
 {
     DialogueCenter,
-    FrontFill
+    FrontFill,
+    NearDeskFill,
+    RearSurround
 }
 
 public sealed class AudioPreset

@@ -5,7 +5,7 @@
 ## Overview & Stack
 - **Type:** Windows desktop audio router, delay-compensation, and surround/EQ DSP app.
 - **Framework:** WPF on `.NET 8` (`net8.0-windows`, `AudioSplitter.csproj`), using `NAudio` / WASAPI.
-- **Repo:** `https://github.com/shotbyadii/audio-splitter` (branch `main`, latest tag `v0.4`).
+- **Repo:** `https://github.com/shotbyadii/audio-splitter` (branch `main`, latest tag `v0.5`).
 
 ## Build, Run & Release Commands
 - **SDK path:** `$env:LocalAppData\Microsoft\dotnet\dotnet.exe`
@@ -38,6 +38,7 @@
 | `ThemeManager.cs` | Switches between `Slate` and `Amber Console` themes and updates DWM window title bar colors. |
 | `RotaryDial.xaml` / `RotaryDial.xaml.cs` | Custom rotary dial control for Bass, Treble, Width, and Spatial depth (drag, scroll-wheel, double-click reset, pixel-stepped styling in `Amber Console`). |
 | `SegmentedMeter.xaml` / `SegmentedMeter.xaml.cs` | 32-segment peak/buffer level meter per output branch. |
+| `SurroundDomeView.cs` | Interactive 3D perspective transparent acoustic dome visualizer with directional energy lobes and dynamic listener positioning. |
 | `VolumeOsdWindow.xaml` / `VolumeOsdWindow.xaml.cs` | Floating on-screen display (OSD) for global volume hotkey adjustments. |
 
 ### Audio Engine & DSP

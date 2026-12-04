@@ -80,11 +80,11 @@ internal static class ThemeManager
             SetBrush(res, "ThemeHeaderBarBgBrush", "#141418");
             SetBrush(res, "ThemeHeaderBarFgBrush", "#A1A1AA");
 
-            res["ThemeCardRadius"] = new CornerRadius(16);
-            res["ThemeSubCardRadius"] = new CornerRadius(12);
-            res["ThemeControlRadius"] = new CornerRadius(10);
-            res["ThemeCheckRadius"] = new CornerRadius(3);
-            res["ThemeThumbRadius"] = new CornerRadius(99);
+            res["ThemeCardRadius"] = new CornerRadius(6);
+            res["ThemeSubCardRadius"] = new CornerRadius(4);
+            res["ThemeControlRadius"] = new CornerRadius(4);
+            res["ThemeCheckRadius"] = new CornerRadius(2);
+            res["ThemeThumbRadius"] = new CornerRadius(4);
             res["ThemeThumbWidth"] = 13.0;
             res["ThemeThumbHeight"] = 13.0;
 

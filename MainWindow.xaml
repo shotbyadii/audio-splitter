@@ -71,11 +71,9 @@
                         <ComboBoxItem Content="Amber Console"/>
                     </ComboBox>
                     <Button x:Name="AutoSyncButton" Content="Auto-Sync (Mic)"
-                            Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeSuccessBrush}" Foreground="{DynamicResource ThemeSuccessTextBrush}"
                             Margin="0,0,6,0" Padding="10,5" Click="AutoSyncButton_Click" IsEnabled="False"
                             ToolTip="Play calibration chirps sequentially and auto-align delays using your microphone"/>
                     <Button x:Name="TestPulseButton" Content="Sync Click (T)"
-                            Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeFrontAccentBrush}" Foreground="{DynamicResource ThemeFrontTextBrush}"
                             Margin="0,0,8,0" Padding="11,5" Click="TestPulseButton_Click" IsEnabled="False"/>
                     <Button x:Name="StartStopButton" Content="Start Routing"
                             Background="{DynamicResource ThemeFgBrush}" Foreground="{DynamicResource ThemeBgBrush}" BorderBrush="{DynamicResource ThemeFgBrush}"
@@ -224,10 +222,8 @@
                         <ComboBox x:Name="CaptureCombo" Grid.Row="0" Grid.Column="1" Padding="6,3" FontSize="10.5" Margin="0,0,4,4" SelectionChanged="DeviceCombo_SelectionChanged"/>
                         <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Margin="0,0,0,4">
                             <Button x:Name="CaptureWinVolButton" Content="100%" Margin="0,0,4,0" Padding="6,2" FontSize="9.5"
-                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeRearAccentBrush}" Foreground="{DynamicResource ThemeRearTextBrush}"
                                     Click="CaptureWinVolButton_Click" ToolTip="Click to set Capture Source Windows volume to 100%"/>
                             <Button x:Name="AutoAssignButton" Content="Auto-Balance" Margin="0,0,4,0" Padding="6,2" FontSize="9.5"
-                                    Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeSuccessBrush}" Foreground="{DynamicResource ThemeSuccessTextBrush}"
                                     Click="AutoAssignButton_Click" ToolTip="Automatically assign connected speakers by capability and apply recommended EQ &amp; volume balance"/>
                             <Button Content="↻" Padding="6,2" FontSize="10.5" Click="RefreshDevicesButton_Click" ToolTip="Refresh audio devices"/>
                         </StackPanel>
@@ -251,7 +247,7 @@
                         </Border>
                     </Grid>
 
-                    <!-- Right: Top-Down Home Theater Room Stage -->
+                    <!-- Right: 3D Transparent Acoustic Dome Visualizer -->
                     <Border Grid.Column="2" Background="{DynamicResource ThemeBgBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
                             CornerRadius="{DynamicResource ThemeSubCardRadius}" Padding="8,5">
                         <Grid>
@@ -260,133 +256,9 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <Canvas Grid.Row="0" Height="74" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True">
-                                <Rectangle x:Name="RoomFloorRect" Canvas.Left="6" Canvas.Top="2" Width="408" Height="70" RadiusX="6" RadiusY="6"
-                                           Fill="{DynamicResource ThemeCardBrush}" Stroke="{DynamicResource ThemeBorderBrush}" StrokeThickness="1"/>
+                            <local:SurroundDomeView x:Name="SurroundDome" Grid.Row="0" Height="106" ListenerMoved="SurroundDome_ListenerMoved"/>
 
-                                <Polygon x:Name="ProjectionBeam" Points="58,33 392,6 392,68 58,41" Opacity="0.65">
-                                    <Polygon.Fill>
-                                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                            <GradientStop Color="#4438BDF8" Offset="0"/>
-                                            <GradientStop Color="#1C67E8F9" Offset="0.5"/>
-                                            <GradientStop Color="#06FAFAFA" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Polygon.Fill>
-                                </Polygon>
-
-                                <Border x:Name="ScreenWall" Canvas.Left="392" Canvas.Top="6" Width="5" Height="62" CornerRadius="2"
-                                        Background="{DynamicResource ThemeFgBrush}" BorderBrush="{DynamicResource ThemeRearTextBrush}" BorderThickness="0.8"/>
-
-                                <Border x:Name="ListenerOuter" Canvas.Left="195" Canvas.Top="29" Width="16" Height="16" CornerRadius="8"
-                                        Background="{DynamicResource ThemeMutedBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1.2">
-                                    <Border x:Name="ListenerInner" Width="6" Height="6" CornerRadius="3" Background="{DynamicResource ThemeMutedFgBrush}"/>
-                                </Border>
-
-                                <!-- Back Wall: Square Lumio Arc 5 Projector -->
-                                <Border x:Name="ProjectorBox" Canvas.Left="24" Canvas.Top="21" Width="32" Height="32" CornerRadius="6"
-                                        Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1.2">
-                                    <Border.RenderTransform>
-                                        <TranslateTransform x:Name="RearShiftTransform" X="0"/>
-                                    </Border.RenderTransform>
-                                    <Grid Margin="3">
-                                        <Border x:Name="ProjectorLens" Width="11" Height="11" CornerRadius="5.5" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                BorderBrush="{DynamicResource ThemeRearTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeRearAccentBrush}"/>
-                                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0">
-                                            <Border Width="8" Height="1.5" Background="{DynamicResource ThemeMutedFgBrush}" CornerRadius="0" Margin="0,1.2"/>
-                                            <Border Width="8" Height="1.5" Background="{DynamicResource ThemeMutedFgBrush}" CornerRadius="0" Margin="0,1.2"/>
-                                            <Border Width="8" Height="1.5" Background="{DynamicResource ThemeMutedFgBrush}" CornerRadius="0" Margin="0,1.2"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- Back Wall: Compact Rear Speaker (shown when Rear is a BT/wired speaker instead of Projector) -->
-                                <Border x:Name="RearSpeakerBox" Canvas.Left="28" Canvas.Top="24" Width="24" Height="26" CornerRadius="5" Visibility="Collapsed"
-                                        Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeRearAccentBrush}" BorderThickness="1.2">
-                                    <Border.RenderTransform>
-                                        <TranslateTransform X="{Binding X, ElementName=RearShiftTransform}"/>
-                                    </Border.RenderTransform>
-                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Border x:Name="RearSpeakerDriver" Width="11" Height="11" CornerRadius="5.5" BorderBrush="{DynamicResource ThemeRearTextBrush}" BorderThickness="1.2" Background="{DynamicResource ThemeBgBrush}" Margin="0,0,0,2"/>
-                                        <Border x:Name="RearSpeakerPort" Width="6" Height="3" CornerRadius="1.5" Background="{DynamicResource ThemeMutedFgBrush}"/>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Rear Sound Waves -->
-                                <Path x:Name="RearWave1" Stroke="{DynamicResource ThemeRearTextBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.12"
-                                      Data="M 66,30 A 12,12 0 0,1 66,44">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=RearShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-                                <Path x:Name="RearWave2" Stroke="{DynamicResource ThemeRearAccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.08"
-                                      Data="M 76,25 A 19,19 0 0,1 76,49">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=RearShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-                                <Path x:Name="RearWave3" Stroke="{DynamicResource ThemeRearTextBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.05"
-                                      Data="M 86,20 A 26,26 0 0,1 86,54">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=RearShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-
-                                <!-- Front-Firing Speakers -->
-                                <Border x:Name="FrontSpeakerL" Canvas.Left="344" Canvas.Top="7" Width="24" Height="18" CornerRadius="3" Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-                                    <Border.RenderTransform>
-                                        <TransformGroup>
-                                            <RotateTransform Angle="-22"/>
-                                            <TranslateTransform x:Name="FrontShiftTransform" X="0"/>
-                                        </TransformGroup>
-                                    </Border.RenderTransform>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Border x:Name="SpeakerDriverL1" Width="8" Height="8" CornerRadius="4" BorderBrush="{DynamicResource ThemeFrontTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeBgBrush}" Margin="0,0,2,0"/>
-                                        <Border x:Name="SpeakerDriverL2" Width="4" Height="4" CornerRadius="2" Background="{DynamicResource ThemeMutedFgBrush}"/>
-                                    </StackPanel>
-                                </Border>
-                                <Border x:Name="FrontSpeakerR" Canvas.Left="344" Canvas.Top="49" Width="24" Height="18" CornerRadius="3" Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-                                    <Border.RenderTransform>
-                                        <TransformGroup>
-                                            <RotateTransform Angle="22"/>
-                                            <TranslateTransform X="{Binding X, ElementName=FrontShiftTransform}"/>
-                                        </TransformGroup>
-                                    </Border.RenderTransform>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Border x:Name="SpeakerDriverR1" Width="8" Height="8" CornerRadius="4" BorderBrush="{DynamicResource ThemeFrontTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeBgBrush}" Margin="0,0,2,0"/>
-                                        <Border x:Name="SpeakerDriverR2" Width="4" Height="4" CornerRadius="2" Background="{DynamicResource ThemeMutedFgBrush}"/>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Front Sound Waves -->
-                                <Path x:Name="FrontWave1" Stroke="{DynamicResource ThemeFrontTextBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.12"
-                                      Data="M 332,16 A 11,11 0 0,0 327,27 M 327,47 A 11,11 0 0,0 332,58">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=FrontShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-                                <Path x:Name="FrontWave2" Stroke="{DynamicResource ThemeFrontAccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.08"
-                                      Data="M 322,12 A 17,17 0 0,0 315,31 M 315,43 A 17,17 0 0,0 322,62">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=FrontShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-                                <Path x:Name="FrontWave3" Stroke="{DynamicResource ThemeFrontTextBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.05"
-                                      Data="M 312,8 A 24,24 0 0,0 303,35 M 303,39 A 24,24 0 0,0 312,66">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=FrontShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-
-                                <!-- Center / Laptop 3rd Speaker (only visible in 3-CH Surround) -->
-                                <Border x:Name="CenterSpeakerBox" Canvas.Left="244" Canvas.Top="25" Width="22" Height="24" CornerRadius="4" Visibility="Collapsed"
-                                        Background="{DynamicResource ThemeSubCardBrush}" BorderBrush="{DynamicResource ThemeSuccessBrush}" BorderThickness="1.2">
-                                    <Border.RenderTransform>
-                                        <TranslateTransform x:Name="CenterShiftTransform" X="0"/>
-                                    </Border.RenderTransform>
-                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Border x:Name="CenterLaptopScreen" Width="12" Height="7" CornerRadius="1" BorderBrush="{DynamicResource ThemeSuccessTextBrush}" BorderThickness="1" Background="{DynamicResource ThemeBgBrush}" Margin="0,0,0,1.5"/>
-                                        <Border x:Name="CenterLaptopBase" Width="14" Height="2.5" CornerRadius="1" Background="{DynamicResource ThemeSuccessTextBrush}"/>
-                                    </StackPanel>
-                                </Border>
-                                <Path x:Name="CenterWave1" Stroke="{DynamicResource ThemeSuccessTextBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.12" Visibility="Collapsed"
-                                      Data="M 237,30 A 10,10 0 0,0 237,44">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=CenterShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-                                <Path x:Name="CenterWave2" Stroke="{DynamicResource ThemeSuccessBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.07" Visibility="Collapsed"
-                                      Data="M 229,26 A 16,16 0 0,0 229,48">
-                                    <Path.RenderTransform><TranslateTransform X="{Binding X, ElementName=CenterShiftTransform}"/></Path.RenderTransform>
-                                </Path>
-                            </Canvas>
-
-                            <Grid Grid.Row="1" Margin="4,3,4,0">
+                            <Grid Grid.Row="1" Margin="2,3,2,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -395,9 +267,9 @@
                                 <TextBlock x:Name="DiagramRearChip" Grid.Column="0" Text="REAR · MONO · 150ms"
                                            FontFamily="{StaticResource SlateMono}" FontSize="8" Foreground="{DynamicResource ThemeRearTextBrush}" HorizontalAlignment="Left"/>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock Text="LISTENER"
+                                    <TextBlock x:Name="DiagramListenerText" Text="LISTENER (0, 0)"
                                                FontFamily="{StaticResource SlateMono}" FontSize="7.5" Foreground="{DynamicResource ThemeSubtleFgBrush}"/>
-                                    <TextBlock x:Name="DiagramCenterChip" Text="  |  CENTER · 0ms" Visibility="Collapsed"
+                                    <TextBlock x:Name="DiagramCenterChip" Text="  |  C · 0ms" Visibility="Collapsed"
                                                FontFamily="{StaticResource SlateMono}" FontSize="8" Foreground="{DynamicResource ThemeSuccessTextBrush}"/>
                                 </StackPanel>
                                 <TextBlock x:Name="DiagramFrontChip" Grid.Column="2" Text="FRONT · STEREO · 0ms"
@@ -522,9 +394,11 @@
                         <Slider x:Name="CenterVolSlider" Minimum="0" Maximum="200" Foreground="{DynamicResource ThemeFgBrush}" ValueChanged="CenterVolSlider_ValueChanged"/>
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock x:Name="CenterVolDetailText" Text="Win: 100%" FontFamily="{StaticResource SlateMono}" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="CenterRoleCombo" Width="116" Padding="5,1" FontSize="9.5" HorizontalAlignment="Right" SelectionChanged="CenterRoleCombo_SelectionChanged">
+                            <ComboBox x:Name="CenterRoleCombo" Width="134" Padding="5,1" FontSize="9.5" HorizontalAlignment="Right" SelectionChanged="CenterRoleCombo_SelectionChanged">
                                 <ComboBoxItem Content="Dialogue Center"/>
                                 <ComboBoxItem Content="Front Fill"/>
+                                <ComboBoxItem Content="Near Desk (+4ms)"/>
+                                <ComboBoxItem Content="Rear Surround (+12ms)"/>
                             </ComboBox>
                         </DockPanel>
 
@@ -626,9 +500,11 @@
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
                         <TextBlock Text="REAR MODE" FontFamily="{StaticResource SlateMono}" VerticalAlignment="Center" Foreground="{DynamicResource ThemeSubtleFgBrush}" FontSize="9.5" FontWeight="Bold" Margin="0,0,6,0"/>
-                        <ComboBox x:Name="RearModeCombo" Width="195" Padding="6,3" FontSize="10.5" SelectionChanged="RearModeCombo_SelectionChanged" Margin="0,0,12,0">
-                            <ComboBoxItem Content="Ambient Surround (5.1 / L-R)"/>
+                        <ComboBox x:Name="RearModeCombo" Width="210" Padding="6,3" FontSize="10.5" SelectionChanged="RearModeCombo_SelectionChanged" Margin="0,0,12,0">
+                            <ComboBoxItem Content="Ambient Surround (Rear +12ms)"/>
                             <ComboBoxItem Content="Stereo Mirror (Copy Front)"/>
+                            <ComboBoxItem Content="Dialogue Center (Between Fronts)"/>
+                            <ComboBoxItem Content="Near Desk Fill (+4ms)"/>
                         </ComboBox>
                         <CheckBox x:Name="CinemaDspCheck" Content="Cinema Surround DSP" VerticalAlignment="Center"
                                   ToolTip="Dynamic vocal ducking (keeps speech upfront) and 120 Hz bass protection on rear"

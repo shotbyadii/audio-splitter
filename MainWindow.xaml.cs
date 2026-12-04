@@ -469,7 +469,13 @@ public partial class MainWindow : Window
         RearBassDial.Value = Math.Clamp(_config.RearBassDb, -12, 12);
         RearTrebleDial.Value = Math.Clamp(_config.RearTrebleDb, -12, 12);
         RearWidthDial.Value = Math.Clamp(_config.RearWidthPct, 0, 200);
-        CenterRoleCombo.SelectedIndex = _config.CenterRole == CenterChannelRole.FrontFill ? 1 : 0;
+        CenterRoleCombo.SelectedIndex = _config.CenterRole switch
+        {
+            CenterChannelRole.FrontFill => 1,
+            CenterChannelRole.NearDeskFill => 2,
+            CenterChannelRole.RearSurround => 3,
+            _ => 0
+        };
         UpdateDiagramChips();
 
         UpdateVolumeLabels((int)FrontVolSlider.Value, (int)CenterVolSlider.Value, (int)RearVolSlider.Value);
@@ -478,7 +484,13 @@ public partial class MainWindow : Window
 
         RearLoudnessCheck.IsChecked = _config.RearLoudnessBoost;
         CinemaDspCheck.IsChecked = _config.CinemaSurroundDsp;
-        RearModeCombo.SelectedIndex = _config.RearMode == RearChannelMode.AmbientSurround ? 0 : 1;
+        RearModeCombo.SelectedIndex = _config.RearMode switch
+        {
+            RearChannelMode.StereoMirror => 1,
+            RearChannelMode.DialogueCenter => 2,
+            RearChannelMode.NearDeskFill => 3,
+            _ => 0
+        };
         BufferProfileCombo.SelectedIndex = _config.BufferProfile switch
         {
             BufferProfile.LowLatency => 0,
@@ -592,20 +604,10 @@ public partial class MainWindow : Window
             bool effectiveMono = _config.FrontMonoOverride ?? profile.IsMono;
             FrontLayoutButton.Content = effectiveMono ? "MONO" : "STEREO";
             FrontAutoText.Text = _config.FrontMonoOverride.HasValue
-                ? $"Manual override · {profile.BestUseCase}"
-                : $"{profile.Reason} · {profile.BestUseCase}";
+                ? $"MANUAL · {profile.ShortTag}"
+                : $"{profile.ShortTag} · {(effectiveMono ? "MONO" : "STEREO")}";
             FrontDeviceLabel.Text = $"FRONT · {profile.ShortTag}";
-            FrontCardTitle.Text = profile.Type switch
-            {
-                SpeakerDeviceType.LaptopInternal => "FRONT · LAPTOP",
-                SpeakerDeviceType.BluetoothStereo or SpeakerDeviceType.BluetoothMono => "FRONT · BT",
-                SpeakerDeviceType.ProjectorHdmi => "FRONT · HDMI",
-                _ => "FRONT CHANNEL"
-            };
-            if (FrontSpeakerR != null)
-            {
-                FrontSpeakerR.Visibility = effectiveMono ? Visibility.Collapsed : Visibility.Visible;
-            }
+            FrontCardTitle.Text = "FRONT";
         }
 
         if (center != null)
@@ -614,12 +616,10 @@ public partial class MainWindow : Window
             bool effectiveMono = _config.CenterMonoOverride ?? profile.IsMono;
             CenterLayoutButton.Content = effectiveMono ? "MONO" : "STEREO";
             CenterAutoText.Text = _config.CenterMonoOverride.HasValue
-                ? $"Manual override · {profile.BestUseCase}"
-                : $"{profile.Reason} · {profile.BestUseCase}";
+                ? $"MANUAL · {profile.ShortTag}"
+                : $"{profile.ShortTag} · {(effectiveMono ? "MONO" : "STEREO")}";
             CenterDeviceLabel.Text = $"CENTER · {profile.ShortTag}";
-            CenterCardTitle.Text = profile.Type == SpeakerDeviceType.LaptopInternal
-                ? "CENTER · LAPTOP"
-                : $"CENTER · {profile.ShortTag}";
+            CenterCardTitle.Text = "CENTER";
         }
 
         if (rear != null)
@@ -628,25 +628,10 @@ public partial class MainWindow : Window
             bool effectiveMono = _config.RearMonoOverride ?? profile.IsMono;
             RearLayoutButton.Content = effectiveMono ? "MONO" : "STEREO";
             RearAutoText.Text = _config.RearMonoOverride.HasValue
-                ? $"Manual override · {profile.BestUseCase}"
-                : $"{profile.Reason} · {profile.BestUseCase}";
+                ? $"MANUAL · {profile.ShortTag}"
+                : $"{profile.ShortTag} · {(effectiveMono ? "MONO" : "STEREO")}";
             RearDeviceLabel.Text = $"REAR · {profile.ShortTag}";
-            RearCardTitle.Text = profile.Type switch
-            {
-                SpeakerDeviceType.ProjectorHdmi => "REAR · PROJECTOR",
-                SpeakerDeviceType.BluetoothStereo or SpeakerDeviceType.BluetoothMono => "REAR · BT SPEAKER",
-                SpeakerDeviceType.LaptopInternal => "REAR · LAPTOP",
-                _ => "REAR CHANNEL"
-            };
-
-            bool isProjector = profile.Type == SpeakerDeviceType.ProjectorHdmi;
-            if (ProjectorBox != null && RearSpeakerBox != null)
-            {
-                ProjectorBox.Visibility = isProjector ? Visibility.Visible : Visibility.Collapsed;
-                ProjectionBeam.Visibility = isProjector ? Visibility.Visible : Visibility.Collapsed;
-                ScreenWall.Visibility = isProjector ? Visibility.Visible : Visibility.Collapsed;
-                RearSpeakerBox.Visibility = isProjector ? Visibility.Collapsed : Visibility.Visible;
-            }
+            RearCardTitle.Text = profile.Type == SpeakerDeviceType.ProjectorHdmi ? "REAR · PROJ" : "REAR";
         }
 
         UpdateDiagramChips();
@@ -844,7 +829,7 @@ public partial class MainWindow : Window
 
             StatusBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#1F1600" : "#1A10B981"));
             StatusBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFBF24" : "#3310B981"));
-            StatusText.Text = _config.Theme == AppTheme.ImaxAmber ? "** ACTIVE **" : "● RUNNING";
+            StatusText.Text = _config.Theme == AppTheme.ImaxAmber ? "ACTIVE" : "RUNNING";
             StatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_config.Theme == AppTheme.ImaxAmber ? "#FFD147" : "#34D399"));
 
             string inRate = $"{_engine.CaptureSampleRate / 1000.0:0.#} kHz";
@@ -1070,9 +1055,6 @@ public partial class MainWindow : Window
 
         CenterDeviceLabel.Visibility = vis;
         CenterCombo.Visibility = vis;
-        CenterSpeakerBox.Visibility = vis;
-        CenterWave1.Visibility = vis;
-        CenterWave2.Visibility = vis;
         DiagramCenterChip.Visibility = vis;
         CenterCard.Visibility = vis;
 
@@ -1088,10 +1070,15 @@ public partial class MainWindow : Window
     private void CenterRoleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressEvents) return;
-        _config.CenterRole = CenterRoleCombo.SelectedIndex == 1
-            ? CenterChannelRole.FrontFill
-            : CenterChannelRole.DialogueCenter;
+        _config.CenterRole = CenterRoleCombo.SelectedIndex switch
+        {
+            1 => CenterChannelRole.FrontFill,
+            2 => CenterChannelRole.NearDeskFill,
+            3 => CenterChannelRole.RearSurround,
+            _ => CenterChannelRole.DialogueCenter
+        };
         if (_engine != null) _engine.CenterRole = _config.CenterRole;
+        UpdateDiagramChips();
         _config.Save();
         UpdatePresetActionButtons();
     }
@@ -1641,6 +1628,14 @@ public partial class MainWindow : Window
         UpdatePresetActionButtons();
     }
 
+    private void SurroundDome_ListenerMoved(object? sender, (double NormX, double NormY) pos)
+    {
+        if (DiagramListenerText != null)
+        {
+            DiagramListenerText.Text = $"LISTENER ({pos.NormX:+0.0;-0.0;0.0}, {pos.NormY:+0.0;-0.0;0.0})";
+        }
+    }
+
     private void UpdateDiagramChips()
     {
         if (DiagramFrontChip == null || DiagramRearChip == null) return;
@@ -1651,20 +1646,59 @@ public partial class MainWindow : Window
         string frontMode = FrontLayoutButton?.Content?.ToString() ?? "STEREO";
         string centerMode = CenterLayoutButton?.Content?.ToString() ?? "STEREO";
         string rearMode = RearLayoutButton?.Content?.ToString() ?? "MONO";
-        DiagramFrontChip.Text = $"FRONT · {frontMode} · {frontMs}ms";
+        DiagramFrontChip.Text = $"F · {frontMode} · {frontMs}ms";
         if (DiagramCenterChip != null)
         {
-            DiagramCenterChip.Text = $"  |  CENTER · {centerMode} · {centerMs}ms";
+            DiagramCenterChip.Text = $"  |  C · {centerMode} · {centerMs}ms";
         }
-        DiagramRearChip.Text = $"REAR · {rearMode} · {rearMs}ms";
+        DiagramRearChip.Text = $"R · {rearMode} · {rearMs}ms";
 
-        // Visually reflect delay compensation as proximity to listener (higher delay = closer/faster speaker)
-        if (RearShiftTransform != null)
-            RearShiftTransform.X = Math.Clamp(rearMs / 300.0 * 32.0, 0.0, 32.0);
-        if (FrontShiftTransform != null)
-            FrontShiftTransform.X = -Math.Clamp(frontMs / 300.0 * 32.0, 0.0, 32.0);
-        if (CenterShiftTransform != null)
-            CenterShiftTransform.X = -Math.Clamp(centerMs / 300.0 * 18.0, 0.0, 18.0);
+        UpdateDomeVisuals(_smoothFrontLevel, _smoothCenterLevel, _smoothRearLevel);
+    }
+
+    private void UpdateDomeVisuals(float frontLvl, float centerLvl, float rearLvl)
+    {
+        if (SurroundDome == null) return;
+        bool imax = _config.Theme == AppTheme.ImaxAmber;
+        var frontColor = (Color)ColorConverter.ConvertFromString(imax ? "#FFBF24" : "#3B82F6");
+        var centerColor = (Color)ColorConverter.ConvertFromString(imax ? "#FFD147" : "#10B981");
+        var rearColor = (Color)ColorConverter.ConvertFromString(imax ? "#F59E0B" : "#06B6D4");
+
+        bool frontMono = FrontLayoutButton?.Content?.ToString() == "MONO";
+        double frontDist = Math.Clamp(0.95 - FrontDelaySlider.Value / 450.0 * 0.35, 0.50, 0.96);
+        double centerDist = _config.CenterRole == CenterChannelRole.NearDeskFill
+            ? 0.45
+            : Math.Clamp(0.85 - CenterDelaySlider.Value / 450.0 * 0.30, 0.42, 0.88);
+        double rearDist = Math.Clamp(0.95 - RearDelaySlider.Value / 450.0 * 0.35, 0.50, 0.96);
+
+        var frontL = frontMono
+            ? new DomeSpeakerState(true, 0, frontDist, frontLvl, "F", frontColor)
+            : new DomeSpeakerState(true, -38, frontDist, frontLvl, "FL", frontColor);
+        var frontR = frontMono
+            ? new DomeSpeakerState(false, 38, frontDist, 0f, "FR", frontColor)
+            : new DomeSpeakerState(true, 38, frontDist, frontLvl, "FR", frontColor);
+
+        double centerAz = _config.CenterRole == CenterChannelRole.RearSurround ? 160 : 0;
+        bool showCenter = _config.SetupMode == SetupMode.SurroundTriple;
+        var center = new DomeSpeakerState(showCenter, centerAz, centerDist, centerLvl, _config.CenterRole == CenterChannelRole.RearSurround ? "SR" : "C", centerColor);
+
+        double rearAz = _config.RearMode switch
+        {
+            RearChannelMode.DialogueCenter => 0,
+            RearChannelMode.NearDeskFill => 14,
+            _ => 180
+        };
+        double rearEffectiveDist = _config.RearMode == RearChannelMode.NearDeskFill ? 0.46 : rearDist;
+        string rearLabel = _config.RearMode switch
+        {
+            RearChannelMode.DialogueCenter => "C",
+            RearChannelMode.NearDeskFill => "DESK",
+            _ => "R"
+        };
+        var rear = new DomeSpeakerState(true, rearAz, rearEffectiveDist, rearLvl, rearLabel, rearColor);
+
+        bool surroundActive = _config.RearMode == RearChannelMode.AmbientSurround || _config.CinemaSurroundDsp;
+        SurroundDome.UpdateState(frontL, frontR, center, rear, surroundActive);
     }
 
     private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1722,45 +1756,13 @@ public partial class MainWindow : Window
         ImaxMousePixelGrid.Visibility = imax ? Visibility.Visible : Visibility.Collapsed;
         ApplyTitleBarTheme(theme);
 
-        // Align diagram geometry & stroke caps to pixel-matrix vs. rounded Slate aesthetic
-        RoomFloorRect.RadiusX = imax ? 0 : 6;
-        RoomFloorRect.RadiusY = imax ? 0 : 6;
-        ScreenWall.CornerRadius = new CornerRadius(imax ? 0 : 2);
-        ProjectorBox.CornerRadius = new CornerRadius(imax ? 0 : 6);
-        ProjectorLens.CornerRadius = new CornerRadius(imax ? 0 : 5.5);
-        RearSpeakerBox.CornerRadius = new CornerRadius(imax ? 0 : 5);
-        RearSpeakerDriver.CornerRadius = new CornerRadius(imax ? 0 : 5.5);
-        RearSpeakerPort.CornerRadius = new CornerRadius(imax ? 0 : 1.5);
-        CenterSpeakerBox.CornerRadius = new CornerRadius(imax ? 0 : 4);
-        CenterLaptopScreen.CornerRadius = new CornerRadius(imax ? 0 : 1);
-        CenterLaptopBase.CornerRadius = new CornerRadius(imax ? 0 : 1);
-        ListenerOuter.CornerRadius = new CornerRadius(imax ? 0 : 8);
-        ListenerInner.CornerRadius = new CornerRadius(imax ? 0 : 3);
-        FrontSpeakerL.CornerRadius = new CornerRadius(imax ? 0 : 3);
-        FrontSpeakerR.CornerRadius = new CornerRadius(imax ? 0 : 3);
-        SpeakerDriverL1.CornerRadius = new CornerRadius(imax ? 0 : 4);
-        SpeakerDriverL2.CornerRadius = new CornerRadius(imax ? 0 : 2);
-        SpeakerDriverR1.CornerRadius = new CornerRadius(imax ? 0 : 4);
-        SpeakerDriverR2.CornerRadius = new CornerRadius(imax ? 0 : 2);
-
-        var cap = imax ? PenLineCap.Flat : PenLineCap.Round;
-        var dash = imax ? new DoubleCollection { 2.0, 1.5 } : null;
-        foreach (var wave in new[] { RearWave1, RearWave2, RearWave3, CenterWave1, CenterWave2, FrontWave1, FrontWave2, FrontWave3 })
-        {
-            wave.StrokeStartLineCap = cap;
-            wave.StrokeEndLineCap = cap;
-            wave.StrokeDashArray = dash;
-        }
-
-        ProjectionBeam.Fill = new LinearGradientBrush(
-            new GradientStopCollection
-            {
-                new GradientStop((Color)ColorConverter.ConvertFromString(imax ? "#55FFBF24" : "#4438BDF8"), 0),
-                new GradientStop((Color)ColorConverter.ConvertFromString(imax ? "#22D99B16" : "#1C67E8F9"), 0.5),
-                new GradientStop((Color)ColorConverter.ConvertFromString(imax ? "#08F59E0B" : "#06FAFAFA"), 1)
-            },
-            new Point(0, 0.5),
-            new Point(1, 0.5));
+        SurroundDome.SetTheme(
+            imax,
+            (Color)ColorConverter.ConvertFromString(imax ? "#D99B16" : "#27272A"),
+            (Color)ColorConverter.ConvertFromString(imax ? "#FFBF24" : "#FAFAFA"),
+            (Color)ColorConverter.ConvertFromString(imax ? "#B37C0B" : "#71717A"),
+            (Color)ColorConverter.ConvertFromString(imax ? "#040300" : "#09090B"));
+        UpdateDomeVisuals(_smoothFrontLevel, _smoothCenterLevel, _smoothRearLevel);
 
         AppTitleText.Text = imax ? "AUDIOSPLITTER CONSOLE" : "AUDIOSPLITTER";
         if (_engine == null)
@@ -1774,7 +1776,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            StatusText.Text = imax ? "** ACTIVE **" : "● RUNNING";
+            StatusText.Text = imax ? "ACTIVE" : "RUNNING";
             StartStopButton.Content = imax ? "STOP" : "Stop Routing";
             StartStopButton.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#F5B01C" : "#1AEF4444"));
             StartStopButton.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(imax ? "#FFD147" : "#33EF4444"));
@@ -2039,6 +2041,12 @@ public partial class MainWindow : Window
                 }
             }
 
+            // Infer listener Y position inside dome from Front vs Rear delay differential
+            double frontDelay = FrontDelaySlider.Value;
+            double rearDelay = RearDelaySlider.Value;
+            double inferredY = Math.Clamp((frontDelay - rearDelay) / 300.0, -0.45, 0.45);
+            SurroundDome?.SetListenerNormalized(0.0, inferredY, notify: true);
+
             FormatText.Text = result.Summary;
         }
         catch (Exception ex)
@@ -2067,9 +2075,16 @@ public partial class MainWindow : Window
     private void RearModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressEvents) return;
-        var mode = RearModeCombo.SelectedIndex == 0 ? RearChannelMode.AmbientSurround : RearChannelMode.StereoMirror;
+        var mode = RearModeCombo.SelectedIndex switch
+        {
+            1 => RearChannelMode.StereoMirror,
+            2 => RearChannelMode.DialogueCenter,
+            3 => RearChannelMode.NearDeskFill,
+            _ => RearChannelMode.AmbientSurround
+        };
         _config.RearMode = mode;
         if (_engine != null) _engine.RearMode = mode;
+        UpdateDiagramChips();
         _config.Save();
         UpdatePresetActionButtons();
     }
@@ -2117,50 +2132,7 @@ public partial class MainWindow : Window
 
     private void UpdateWaveAnimations(float frontLvl, float centerLvl, float rearLvl)
     {
-        if (FrontWave1 == null || RearWave1 == null) return;
-
-        if (frontLvl < 0.012f)
-        {
-            FrontWave1.Opacity = 0.12;
-            FrontWave2.Opacity = 0.07;
-            FrontWave3.Opacity = 0.04;
-        }
-        else
-        {
-            FrontWave1.Opacity = Math.Clamp(frontLvl * 3.8, 0.20, 0.98);
-            FrontWave2.Opacity = Math.Clamp((frontLvl - 0.05) * 3.2, 0.07, 0.80);
-            FrontWave3.Opacity = Math.Clamp((frontLvl - 0.16) * 2.8, 0.04, 0.60);
-        }
-
-        if (CenterWave1 != null && CenterWave2 != null)
-        {
-            if (centerLvl < 0.012f)
-            {
-                CenterWave1.Opacity = 0.12;
-                CenterWave2.Opacity = 0.07;
-            }
-            else
-            {
-                CenterWave1.Opacity = Math.Clamp(centerLvl * 3.8, 0.20, 0.98);
-                CenterWave2.Opacity = Math.Clamp((centerLvl - 0.05) * 3.2, 0.07, 0.80);
-            }
-        }
-
-        if (rearLvl < 0.012f)
-        {
-            RearWave1.Opacity = 0.12;
-            RearWave2.Opacity = 0.07;
-            RearWave3.Opacity = 0.04;
-        }
-        else
-        {
-            RearWave1.Opacity = Math.Clamp(rearLvl * 3.8, 0.20, 0.98);
-            RearWave2.Opacity = Math.Clamp((rearLvl - 0.05) * 3.2, 0.07, 0.80);
-            RearWave3.Opacity = Math.Clamp((rearLvl - 0.16) * 2.8, 0.04, 0.60);
-        }
-
-        float maxLvl = MathF.Max(frontLvl, MathF.Max(centerLvl, rearLvl));
-        ProjectionBeam.Opacity = 0.65 + Math.Clamp(maxLvl * 0.35, 0.0, 0.30);
+        UpdateDomeVisuals(frontLvl, centerLvl, rearLvl);
     }
 
     private void MainWindow_KeyDown(object sender, KeyEventArgs e)

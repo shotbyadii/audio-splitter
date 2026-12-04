@@ -14,7 +14,17 @@ public enum RearChannelMode
     /// <summary>
     /// Mirrors Front audio to the rear speaker (useful for music, checking sync, or max volume).
     /// </summary>
-    StereoMirror
+    StereoMirror,
+
+    /// <summary>
+    /// Extracts Center dialogue (FC on 5.1/7.1, Mid on stereo) for a 2nd speaker placed between Fronts.
+    /// </summary>
+    DialogueCenter,
+
+    /// <summary>
+    /// Near-field dialogue/front blend (+4ms Haas) for a laptop/speaker on the desk with the listener.
+    /// </summary>
+    NearDeskFill
 }
 
 /// <summary>
@@ -25,6 +35,7 @@ public enum RearChannelMode
 public sealed class ChannelSplitter
 {
     private readonly SurroundAmbientProcessor _surroundProcessor;
+    private readonly SurroundAmbientProcessor _centerSurroundProcessor;
     private readonly float _envAttack;
     private readonly float _envRelease;
     private readonly int _rearFallbackThresholdFrames;
@@ -34,6 +45,7 @@ public sealed class ChannelSplitter
     public ChannelSplitter(int sampleRate)
     {
         _surroundProcessor = new SurroundAmbientProcessor(sampleRate);
+        _centerSurroundProcessor = new SurroundAmbientProcessor(sampleRate);
         _envAttack = 1.0f - MathF.Exp(-1.0f / (0.008f * sampleRate));  // ~8 ms attack
         _envRelease = 1.0f - MathF.Exp(-1.0f / (0.180f * sampleRate)); // ~180 ms release
         _rearFallbackThresholdFrames = sampleRate / 4; // 250 ms
@@ -134,19 +146,36 @@ public sealed class ChannelSplitter
                 }
 
                 float centerPlusSub = 0.707f * fc + 0.35f * lfe;
-                if (hasCenter && centerRole == CenterChannelRole.DialogueCenter)
+                if (hasCenter && (centerRole == CenterChannelRole.DialogueCenter || centerRole == CenterChannelRole.NearDeskFill))
                 {
                     float frontCenterBlend = 0.15f * fc + 0.35f * lfe;
                     WriteStereoOrMono(frontOut, dst, (fl + frontCenterBlend) * frontGain, (fr + frontCenterBlend) * frontGain, frontIsMono);
-                    float cVal = (fc + 0.25f * lfe) * centerGain;
-                    WriteStereoOrMono(centerOut!, dst, cVal, cVal, centerIsMono);
+                    if (centerRole == CenterChannelRole.NearDeskFill)
+                    {
+                        float cL = (0.7f * fc + 0.25f * fl) * centerGain;
+                        float cR = (0.7f * fc + 0.25f * fr) * centerGain;
+                        WriteStereoOrMono(centerOut!, dst, cL, cR, centerIsMono);
+                    }
+                    else
+                    {
+                        float cVal = (fc + 0.25f * lfe) * centerGain;
+                        WriteStereoOrMono(centerOut!, dst, cVal, cVal, centerIsMono);
+                    }
                 }
                 else
                 {
                     WriteStereoOrMono(frontOut, dst, (fl + centerPlusSub) * frontGain, (fr + centerPlusSub) * frontGain, frontIsMono);
                     if (hasCenter)
                     {
-                        WriteStereoOrMono(centerOut!, dst, (fl + centerPlusSub) * centerGain, (fr + centerPlusSub) * centerGain, centerIsMono);
+                        if (centerRole == CenterChannelRole.RearSurround)
+                        {
+                            (float cAmbL, float cAmbR) = _centerSurroundProcessor.ProcessStereoAmbient(fl, fr, 1.0f, centerIsMono, cinemaSurroundDsp);
+                            WriteStereoOrMono(centerOut!, dst, cAmbL * centerGain, cAmbR * centerGain, centerIsMono);
+                        }
+                        else
+                        {
+                            WriteStereoOrMono(centerOut!, dst, (fl + centerPlusSub) * centerGain, (fr + centerPlusSub) * centerGain, centerIsMono);
+                        }
                     }
                 }
 
@@ -163,6 +192,15 @@ public sealed class ChannelSplitter
                 if (rearMode == RearChannelMode.StereoMirror)
                 {
                     WriteRearOutput(rearOut, dst, fl + centerPlusSub, fr + centerPlusSub, rearGain, rearIsMono, rearLoudnessBoost);
+                }
+                else if (rearMode == RearChannelMode.DialogueCenter)
+                {
+                    float cVal = fc + 0.25f * lfe;
+                    WriteRearOutput(rearOut, dst, cVal, cVal, rearGain, rearIsMono, rearLoudnessBoost);
+                }
+                else if (rearMode == RearChannelMode.NearDeskFill)
+                {
+                    WriteRearOutput(rearOut, dst, 0.7f * fc + 0.25f * fl, 0.7f * fc + 0.25f * fr, rearGain, rearIsMono, rearLoudnessBoost);
                 }
                 else if (_silentRearFrames >= _rearFallbackThresholdFrames)
                 {
@@ -187,20 +225,45 @@ public sealed class ChannelSplitter
 
                 if (hasCenter)
                 {
-                    if (centerRole == CenterChannelRole.DialogueCenter)
+                    switch (centerRole)
                     {
-                        float mid = (l + r) * 0.5f * centerGain;
-                        WriteStereoOrMono(centerOut!, i, mid, mid, centerIsMono);
-                    }
-                    else
-                    {
-                        WriteStereoOrMono(centerOut!, i, l * centerGain, r * centerGain, centerIsMono);
+                        case CenterChannelRole.DialogueCenter:
+                        {
+                            float mid = (l + r) * 0.5f * centerGain;
+                            WriteStereoOrMono(centerOut!, i, mid, mid, centerIsMono);
+                            break;
+                        }
+                        case CenterChannelRole.NearDeskFill:
+                        {
+                            float nearMid = (l + r) * 0.42f * centerGain;
+                            WriteStereoOrMono(centerOut!, i, nearMid, nearMid, centerIsMono);
+                            break;
+                        }
+                        case CenterChannelRole.RearSurround:
+                        {
+                            (float cAmbL, float cAmbR) = _centerSurroundProcessor.ProcessStereoAmbient(l, r, 1.0f, centerIsMono, cinemaSurroundDsp);
+                            WriteStereoOrMono(centerOut!, i, cAmbL * centerGain, cAmbR * centerGain, centerIsMono);
+                            break;
+                        }
+                        default:
+                            WriteStereoOrMono(centerOut!, i, l * centerGain, r * centerGain, centerIsMono);
+                            break;
                     }
                 }
 
                 if (rearMode == RearChannelMode.StereoMirror)
                 {
                     WriteRearOutput(rearOut, i, l, r, rearGain, rearIsMono, rearLoudnessBoost);
+                }
+                else if (rearMode == RearChannelMode.DialogueCenter)
+                {
+                    float mid = (l + r) * 0.5f;
+                    WriteRearOutput(rearOut, i, mid, mid, rearGain, rearIsMono, rearLoudnessBoost);
+                }
+                else if (rearMode == RearChannelMode.NearDeskFill)
+                {
+                    float nearMid = (l + r) * 0.42f;
+                    WriteRearOutput(rearOut, i, nearMid, nearMid, rearGain, rearIsMono, rearLoudnessBoost);
                 }
                 else
                 {

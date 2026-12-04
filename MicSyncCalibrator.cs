@@ -150,16 +150,31 @@ public static class MicSyncCalibrator
         }
 
         double maxLatencyMs = rawLatencies.Values.Max(v => v.LatencyMs);
-        int rearHaasOffsetMs = engine.CinemaSurroundDsp ? 12 : 0;
+        int rearHaasOffsetMs = engine.RearMode switch
+        {
+            RearChannelMode.AmbientSurround => engine.CinemaSurroundDsp ? 12 : 0,
+            RearChannelMode.NearDeskFill => 4,
+            _ => 0
+        };
+        int centerHaasOffsetMs = engine.CenterRole switch
+        {
+            CenterChannelRole.NearDeskFill => 4,
+            CenterChannelRole.RearSurround => engine.CinemaSurroundDsp ? 12 : 8,
+            _ => 0
+        };
         var measurements = new List<BranchCalibrationMeasurement>();
 
         foreach (var target in targets)
         {
             (double lat, float conf) = rawLatencies[target];
             int baseDelay = Math.Clamp((int)Math.Round(maxLatencyMs - lat), 0, 600);
-            int delayMs = target == CalibrationTarget.Rear
-                ? Math.Clamp(baseDelay + rearHaasOffsetMs, 0, 600)
-                : baseDelay;
+            int extraHaas = target switch
+            {
+                CalibrationTarget.Rear => rearHaasOffsetMs,
+                CalibrationTarget.Center => centerHaasOffsetMs,
+                _ => 0
+            };
+            int delayMs = Math.Clamp(baseDelay + extraHaas, 0, 600);
             measurements.Add(new BranchCalibrationMeasurement(target, Math.Round(lat, 1), conf, delayMs));
         }
 
